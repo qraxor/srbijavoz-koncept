@@ -90,8 +90,8 @@ const translations = {
     station: 'Stanica',
     noTrainFound: 'Voz nije pronađen.',
     scheduled: 'Po redu vožnje',
-    publishedTimetable: 'Preliminarni red 2026/2027 · nije uživo',
-    publishedScheduleNote: 'Preliminarni uzorak sa zvaničnih tabli (36/364 datuma); proverite izvor pre puta. Ovo nije status uživo.',
+    publishedTimetable: 'Zvanični red 2026/2027 · nije uživo',
+    publishedScheduleNote: 'Zvanični PDF red 2026/2027 (važi 13.12.2026–11.12.2027); proverite izvor pre puta. Ovo nije status uživo.',
     previousTimetable: 'Prethodni red 2025/2026 · važi samo do 12.12.2026.',
     previousScheduleNote: 'Prethodni zvanični red važi do 12.12.2026. Proverite zvanični izvor pre puta; ovo nije status uživo.',
     publishedScheduleExpired: 'ISTEKAO · Objavljeni red je važio od {{from}} do {{to}}. Za novije informacije proverite zvanične izvore.',
@@ -109,7 +109,7 @@ const translations = {
     stationClosedNotice: 'Zatvorena je za ulazak i izlazak putnika do 31.12.2026. Koristite Tošin bunar.',
     bgVozRoutes: 'BG:VOZ relacije',
     bgBranchScheduleUnavailable: 'Za ovu gradsku granu još nije unet zvanični red vožnje; vremena ne prikazujemo.',
-    bgVozSourceNote: 'Preliminarni red 2026/2027 je iz uzorka zvaničnih tabli (36/364 datuma). Dani kretanja su za deo vozova izvedeni iz uzorka i zvaničnih napomena; proverite izvor pre puta.',
+    bgVozSourceNote: 'Red 2026/2027 je preuzet iz zvaničnog PDF-a Srbija Voza (važi 13.12.2026–11.12.2027). Ograničenja po vozovima su sačuvana; proverite izvor pre puta.',
   },
   'sr-Cyrl': {
     search: 'Претрага',
@@ -198,8 +198,8 @@ const translations = {
     station: 'Станица',
     noTrainFound: 'Воз није пронађен.',
     scheduled: 'По реду вожње',
-    publishedTimetable: 'Прелиминарни ред 2026/2027 · није уживо',
-    publishedScheduleNote: 'Прелиминарни узорак званичних табли (36/364 датума); проверите извор пре пута. Ово није статус уживо.',
+    publishedTimetable: 'Званични ред 2026/2027 · није уживо',
+    publishedScheduleNote: 'Званични PDF ред 2026/2027 (важи 13.12.2026–11.12.2027); проверите извор пре пута. Ово није статус уживо.',
     previousTimetable: 'Претходни ред 2025/2026 · важи само до 12.12.2026.',
     previousScheduleNote: 'Претходни званични ред важи до 12.12.2026. Проверите званични извор пре пута; ово није статус уживо.',
     publishedScheduleExpired: 'ИСТЕКАО · Објављени ред је важио од {{from}} до {{to}}. За новије информације проверите званичне изворе.',
@@ -217,8 +217,7 @@ const translations = {
     stationClosedNotice: 'Затворена је за улазак и излазак путника до 31.12.2026. Користите Тошин бунар.',
     bgVozRoutes: 'BG:VOZ линије',
     bgBranchScheduleUnavailable: 'За овај градски крак још није унет званични ред вожње; времена не приказујемо.',
-    bgVozSourceNote:
-      'Прелиминарни ред 2026/2027 заснован је на узорку званичних табли (36/364 датума). Дани саобраћаја за део возова изведени су из узорка и званичних напомена; проверите извор пре пута.',
+    bgVozSourceNote: 'Ред 2026/2027 је преузет из званичног PDF-а Србија Воза (важи 13.12.2026–11.12.2027). Ограничења по возовима су сачувана; проверите извор пре пута.',
   },
   en: {
     search: 'Search',
@@ -307,8 +306,8 @@ const translations = {
     station: 'Station',
     noTrainFound: 'Train not found.',
     scheduled: 'Scheduled',
-    publishedTimetable: 'Provisional 2026/2027 timetable · not live',
-    publishedScheduleNote: 'Provisional sample from official boards (36/364 dates); verify with the source before travel. This is not live status.',
+    publishedTimetable: 'Official 2026/2027 timetable · not live',
+    publishedScheduleNote: 'Official 2026/2027 PDF timetable (valid 13 Dec 2026–11 Dec 2027); verify with the source before travel. This is not live status.',
     previousTimetable: 'Previous 2025/2026 timetable · valid through 12 Dec 2026 only.',
     previousScheduleNote: 'The previous official timetable is valid through 12 Dec 2026. Verify with the official source before travel; this is not live status.',
     publishedScheduleExpired: 'EXPIRED · This published timetable was valid {{from}}–{{to}}. Check official sources for a newer timetable.',
@@ -327,7 +326,7 @@ const translations = {
     bgVozRoutes: 'BG:VOZ routes',
     bgBranchScheduleUnavailable: 'The official timetable for this city branch has not been added, so departure times are hidden.',
     bgVozSourceNote:
-      'The provisional 2026/2027 timetable is based on a sample of official boards (36/364 dates). Some operating days are extrapolated from the sample and official notes; check the official source before travel.',
+      'The 2026/2027 timetable is extracted from Srbija Voz’s official PDF (valid 13 Dec 2026–11 Dec 2027). Per-train restrictions are preserved; check the official source before travel.',
   },
   ru: {
     search: 'Поиск',
@@ -416,8 +415,8 @@ const translations = {
     station: 'Станция',
     noTrainFound: 'Поезд не найден.',
     scheduled: 'По расписанию',
-    publishedTimetable: 'Предварительное расписание 2026/2027 · не онлайн',
-    publishedScheduleNote: 'Предварительная выборка официальных табло (36/364 дат); перед поездкой проверьте источник. Это не статус реального времени.',
+    publishedTimetable: 'Официальное расписание 2026/2027 · не онлайн',
+    publishedScheduleNote: 'Официальное PDF-расписание 2026/2027 (действует 13.12.2026–11.12.2027); перед поездкой проверьте источник. Это не статус реального времени.',
     previousTimetable: 'Предыдущее расписание 2025/2026 · действует только до 12.12.2026.',
     previousScheduleNote: 'Предыдущее официальное расписание действует до 12.12.2026. Перед поездкой проверьте официальный источник; данные не в реальном времени.',
     publishedScheduleExpired: 'ИСТЕКЛО · Опубликованное расписание действовало {{from}}–{{to}}. Проверьте официальные источники на наличие нового расписания.',
@@ -436,7 +435,7 @@ const translations = {
     bgVozRoutes: 'Маршруты BG:VOZ',
     bgBranchScheduleUnavailable: 'Для этой городской ветки ещё не добавлено официальное расписание, поэтому время отправления не показываем.',
     bgVozSourceNote:
-      'Предварительное расписание 2026/2027 основано на выборке официальных табло (36/364 дат). Дни движения части поездов экстраполированы из выборки и официальных примечаний; перед поездкой проверьте официальный источник.',
+      'Расписание 2026/2027 извлечено из официального PDF Srbija Voz (действует 13.12.2026–11.12.2027). Ограничения по поездам сохранены; перед поездкой проверьте официальный источник.',
   },
 };
 

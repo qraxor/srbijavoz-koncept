@@ -52,5 +52,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Install PDF extractor dependency
+        run: python -m pip install pymupdf
       - name: Extractor unit tests
-        run: python -m unittest scripts.test_extract_official_bgvoz_2027
+        run: python -m unittest scripts.test_extract_official_bgvoz_2027 scripts.test_extract_official_bgvoz_2027_pdf

@@ -26,7 +26,7 @@ import {
 import bundledPublishedTimetable from './bgvoz-2026-2027-timetable.json';
 
 describe('mock timetable helpers', () => {
-  it('returns the provisional official timetable and never fills an unknown route with invented times', () => {
+  it('returns the official 2026/2027 timetable and never fills an unknown route with invented times', () => {
     const verified = generate('batajnica', 'ovca', 0, new Date('2026-12-14T12:00:00'));
     expect(verified).toEqual(generate('batajnica', 'ovca', 0, new Date('2026-12-14T12:00:00')));
     expect(verified).toHaveLength(22);
@@ -34,11 +34,23 @@ describe('mock timetable helpers', () => {
     expect(generate('beograd', 'novisad', 0, new Date('2026-12-14T12:00:00'))).toEqual([]);
   });
 
-  it('switches between the archived timetable and provisional timetable on their exact validity boundary', () => {
+  it('switches between the archived timetable and official PDF timetable on their exact validity boundary', () => {
     const legacy = getPublishedTimetableInfo('2026-12-12');
-    const provisional = getPublishedTimetableInfo('2026-12-13');
-    expect(legacy).toMatchObject({ version: '2025/2026 BG:VOZ · previous official timetable', validFrom: '2026-09-09', validTo: '2026-12-12', provisional: false });
-    expect(provisional).toMatchObject({ version: '2026/2027 BG:VOZ · provisional 36-date sample', validFrom: '2026-12-13', validTo: '2027-12-11', provisional: true });
+    const official = getPublishedTimetableInfo('2026-12-13');
+    expect(legacy).toMatchObject({
+      version: '2025/2026 BG:VOZ · previous official timetable',
+      validFrom: '2026-09-09',
+      validTo: '2026-12-12',
+      provisional: false,
+      previous: true,
+    });
+    expect(official).toMatchObject({
+      version: '2026/2027 BG:VOZ · official PDF timetable',
+      validFrom: '2026-12-13',
+      validTo: '2027-12-11',
+      provisional: false,
+      previous: false,
+    });
     expect(getPublishedBgRuns('2026-12-12')).toHaveLength(104);
     expect(getPublishedBgRuns('2026-12-13')).toHaveLength(102);
     expect(isPublishedBgTimetableValid(0, new Date('2026-12-12T12:00:00'))).toBe(true);
@@ -49,6 +61,42 @@ describe('mock timetable helpers', () => {
     expect(saturdayServices.some((trip) => trip.number === 8003)).toBe(false);
     expect(scheduledServiceHours(8001, '2026-12-12')).toEqual([6]);
     expect(scheduledServiceHours(8003, '2026-12-12')).toEqual([]);
+  });
+
+  it('keeps PDF-unshaded train 8036 daily on Sundays, weekends and holidays', () => {
+    const sunday = generate('ovca', 'batajnica', 0, new Date('2026-12-13T12:00:00'));
+    const saturday = generate('ovca', 'batajnica', 0, new Date('2027-12-11T12:00:00'));
+    const holiday = generate('ovca', 'batajnica', 0, new Date('2027-01-01T12:00:00'));
+    const monday = generate('ovca', 'batajnica', 0, new Date('2026-12-14T12:00:00'));
+    expect(sunday).toHaveLength(13);
+    expect(sunday.find((trip) => trip.number === 8036)).toMatchObject({ depart: 1032, arrive: 1078, publishedSchedule: true });
+    expect(saturday.some((trip) => trip.number === 8036)).toBe(true);
+    expect(holiday.some((trip) => trip.number === 8036)).toBe(true);
+    expect(monday).toHaveLength(21);
+    expect(sunday.some((trip) => trip.number === 8000)).toBe(false);
+    expect(holiday.some((trip) => trip.number === 8000)).toBe(false);
+    expect(monday.some((trip) => trip.number === 8000)).toBe(true);
+  });
+
+  it('stores only stop times published in the official PDF without invented dwell times', () => {
+    const runs = getPublishedBgRuns('2026-12-13');
+    const stop = (number: number, stationId: string) => runs.find((run) => run.number === number)?.stops.find((item) => item.stationId === stationId);
+    expect(runs).toHaveLength(102);
+    expect(runs.filter((run) => /provisional/i.test(run.officialNote ?? ''))).toEqual([]);
+    expect(runs.filter((run) => 'officialTrainId' in run)).toEqual([]);
+    const restricted = runs.filter((run) => 'officialNote' in run);
+    expect(restricted).toHaveLength(25);
+    expect(restricted.every((run) => run.weekdays?.join(',') === '1,2,3,4,5')).toBe(true);
+    expect(restricted.every((run) => run.noServiceDates?.length === 11)).toBe(true);
+    expect(runs.filter((run) => !('officialNote' in run))).toHaveLength(77);
+    expect(runs.filter((run) => !('officialNote' in run)).every((run) => run.weekdays?.join(',') === '0,1,2,3,4,5,6')).toBe(true);
+    expect(stop(8001, 'vukovspomenik')).toEqual({ stationId: 'vukovspomenik', time: 373 });
+    expect(stop(8001, 'beograd')).toEqual({ stationId: 'beograd', time: 365, departureTime: 366 });
+    expect(stop(7100, 'resnik')).toEqual({ stationId: 'resnik', time: 384, departureTime: 386 });
+    expect(stop(7102, 'resnik')).toEqual({ stationId: 'resnik', time: 400 });
+    expect(stop(8034, 'beograd')).toEqual({ stationId: 'beograd', time: 1025 });
+    expect(stop(8042, 'beograd')).toEqual({ stationId: 'beograd', time: 1176 });
+    expect(runs.reduce((total, run) => total + run.stops.filter((item) => item.departureTime !== undefined).length, 0)).toBe(59);
   });
 
   it('accepts only stations from the active bundle when restoring the timetable tab', () => {
@@ -88,7 +136,7 @@ describe('mock timetable helpers', () => {
     expect(nearestStation(44.7285, 20.4335).id).toBe('knezevac');
   });
 
-  it('uses the official provisional 2026/2027 stop sequence and times', () => {
+  it('uses the official 2026/2027 PDF stop sequence and times', () => {
     const path = bgVozPathBetween('batajnica', 'ovca');
     expect(path?.[0]).toBe('batajnica');
     expect(path?.at(-1)).toBe('ovca');
@@ -102,7 +150,7 @@ describe('mock timetable helpers', () => {
     expect(trips).toHaveLength(22);
     expect(trips[0]).toMatchObject({ number: 8001, depart: 339, arrive: 388, status: 'scheduled', publishedSchedule: true });
     expect(trips[0]?.stops.map((stop) => stop.station.id)).toEqual(path?.filter((id) => id !== 'novibeograd'));
-    expect(trips[0]?.stops.find((stop) => stop.station.id === 'vukovspomenik')?.time).toBe(372);
+    expect(trips[0]?.stops.find((stop) => stop.station.id === 'vukovspomenik')?.time).toBe(373);
     expect(isPublishedBgTimetableValid(0, monday)).toBe(true);
     expect(isPublishedBgTimetableValid(0, new Date('2026-12-12T12:00:00'))).toBe(true); // The archived 2025/2026 bundle remains valid through this final day.
     expect(isPublishedBgTimetableValid(0, new Date('2027-12-12T12:00:00'))).toBe(false);
@@ -144,7 +192,7 @@ describe('mock timetable helpers', () => {
     }
   });
 
-  it('uses official provisional times for the Lazarevac–Resnik–Ovča corridor', () => {
+  it('uses official 2026/2027 times for the Lazarevac–Resnik–Ovča corridor', () => {
     const day = new Date('2026-12-14T12:00:00');
     const fullRoute = generate('lazarevac', 'ovca', 0, day);
     expect(fullRoute.find((trip) => trip.number === 7100)).toMatchObject({ depart: 340, arrive: 427, publishedSchedule: true });
@@ -156,11 +204,11 @@ describe('mock timetable helpers', () => {
 
   it('applies official per-run weekdays and date exceptions on the Kneževac–Vukov segment', () => {
     const tripsFor = (train: number, date: string) => generate('knezevac', 'vukovspomenik', 0, new Date(`${date}T08:00:00`)).find((trip) => trip.number === train);
-    expect(tripsFor(7102, '2026-12-13')).toMatchObject({ depart: 405, arrive: 420 }); // No restriction note: Sunday service.
-    expect(tripsFor(8303, '2026-12-13')).toMatchObject({ depart: 443, arrive: 459 });
-    expect(tripsFor(8317, '2026-12-14')).toMatchObject({ depart: 775, arrive: 790 });
-    expect(tripsFor(8325, '2026-12-14')).toMatchObject({ depart: 920, arrive: 935 });
-    expect(tripsFor(8321, '2027-12-10')).toMatchObject({ depart: 855, arrive: 870 });
+    expect(tripsFor(7102, '2026-12-13')).toMatchObject({ depart: 405, arrive: 421 }); // No restriction note: Sunday service.
+    expect(tripsFor(8303, '2026-12-13')).toMatchObject({ depart: 443, arrive: 460 });
+    expect(tripsFor(8317, '2026-12-14')).toMatchObject({ depart: 775, arrive: 791 });
+    expect(tripsFor(8325, '2026-12-14')).toMatchObject({ depart: 920, arrive: 936 });
+    expect(tripsFor(8321, '2027-12-10')).toMatchObject({ depart: 855, arrive: 871 });
     expect(tripsFor(8321, '2027-12-11')).toBeUndefined(); // Explicit note overrules the anomalous final-day board.
     expect(tripsFor(8321, '2027-11-11')).toBeUndefined(); // Listed holiday exception.
   });
@@ -209,12 +257,12 @@ describe('mock timetable helpers', () => {
     expect(isCompatiblePublishedTimetableReplacement('2026-12-13', '2027-12-11')).toBe(true);
     expect(isCompatiblePublishedTimetableReplacement('2026-12-13', '2027-12-12')).toBe(true);
     expect(isCompatiblePublishedTimetableReplacement('2026-12-12', '2027-12-12')).toBe(false); // Would shadow the archived 12 December service.
-    expect(isCompatiblePublishedTimetableReplacement('2026-12-14', '2027-12-12')).toBe(false); // Would erase the first provisional day.
+    expect(isCompatiblePublishedTimetableReplacement('2026-12-14', '2027-12-12')).toBe(false); // Would erase the first day of the active bundle.
     expect(isCompatiblePublishedTimetableReplacement('2026-12-13', '2027-12-10')).toBe(false); // Would shorten the active range.
     expect(isCompatiblePublishedTimetableReplacement('2026-02-30', '2027-12-12')).toBe(false);
   });
 
-  it('accepts only trusted updates beyond the bundled provisional timetable', () => {
+  it('accepts only trusted updates beyond the bundled official timetable', () => {
     const untrustedUpdate = {
       ...bundledPublishedTimetable,
       version: '2027/2028 BG:VOZ sample',
@@ -223,6 +271,9 @@ describe('mock timetable helpers', () => {
     } as PublishedTimetable;
     expect(isTrustedOfficialTimetableSource('https://w3.srbvoz.rs/redvoznje/info/sr')).toBe(true);
     expect(isTrustedOfficialTimetableSource('http://w3.srbvoz.rs/redvoznje/info/sr')).toBe(false);
+    expect(isTrustedOfficialTimetableSource('https://www.srbvoz.rs/wp-content/redvoznje/rv_bg_voza_za_2025.pdf')).toBe(true);
+    expect(isTrustedOfficialTimetableSource('https://srbvoz.rs/wp-content/redvoznje/rv_bg_voza_za_2025.pdf')).toBe(true);
+    expect(isTrustedOfficialTimetableSource('http://www.srbvoz.rs/wp-content/redvoznje/rv_bg_voza_za_2025.pdf')).toBe(false);
     expect(isTrustedOfficialTimetableSource('https://srbijavoz.rs.example.invalid/new-timetable')).toBe(false);
     expect(setPublishedTimetable(untrustedUpdate)).toBe(false);
     expect(BG_VOZ_TIMETABLE_VALID_FROM).toBe('2026-12-13');

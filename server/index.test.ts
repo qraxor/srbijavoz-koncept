@@ -197,7 +197,7 @@ describe('Cloudflare Worker API and official live status', () => {
       expect(await timetableResponse.json()).toMatchObject({
         validFrom: '2026-12-13',
         validTo: '2027-12-11',
-        version: '2026/2027 BG:VOZ · provisional 36-date sample',
+        version: '2026/2027 BG:VOZ · official PDF timetable',
       });
 
       const newsResponse = await handleRequest(new Request('https://worker.test/news'), env);

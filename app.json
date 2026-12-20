@@ -2,7 +2,7 @@
   "expo": {
     "name": "SrbijaVoz koncept",
     "slug": "srbijavoz-koncept",
-    "version": "0.2.1",
+    "version": "0.2.2",
     "orientation": "portrait",
     "scheme": "srbijavoz",
     "userInterfaceStyle": "automatic",
@@ -54,7 +54,7 @@
     ],
     "android": {
       "package": "rs.srbijavoz.koncept",
-      "versionCode": 3,
+      "versionCode": 4,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0E2142"
@@ -69,7 +69,7 @@
     },
     "ios": {
       "bundleIdentifier": "rs.srbijavoz.koncept",
-      "buildNumber": "3"
+      "buildNumber": "4"
     },
     "extra": {
       "router": {

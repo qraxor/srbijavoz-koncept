@@ -262,7 +262,7 @@ export default function TripDetail() {
   const scheduledSource = sourceMark(currentTrip);
   const replacementOrder = alternative?.ground.groundFirst ? 'ground-first' : 'train-first';
   const infoRows: InfoRow[] = [
-    { text: currentTrip.publishedSchedule ? t(selectedTimetableInfo.provisional ? 'publishedScheduleNote' : 'previousScheduleNote') : t('illustrative'), tone: 'muted' },
+    { text: currentTrip.publishedSchedule ? t(selectedTimetableInfo.previous ? 'previousScheduleNote' : 'publishedScheduleNote') : t('illustrative'), tone: 'muted' },
     ...(currentTrip.officialNote ? [{ text: t('officialLimitedService'), tone: 'warning' as const }] : []),
     { text: t('devBuildNote'), tone: 'muted' },
     { text: t('disclaimer'), tone: 'muted' },

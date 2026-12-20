@@ -81,7 +81,7 @@ type NewsPushPending = {
 type RecordValue = Record<string, unknown>;
 
 const BUNDLED_TIMETABLE = bundledTimetable as PublishedTimetable;
-const TIMETABLE_VERSION = BUNDLED_TIMETABLE.version ?? '2026/2027 BG:VOZ · provisional 36-date sample';
+const TIMETABLE_VERSION = BUNDLED_TIMETABLE.version ?? '2026/2027 BG:VOZ · official PDF timetable';
 const OFFICIAL_NEWS_URL = 'https://srbijavoz.rs/wp-json/wp/v2/posts?per_page=20&_fields=id,date,date_gmt,link,title,excerpt,categories&rstr_script=lat';
 const OFFICIAL_NEWS_RSS_URL = 'https://srbijavoz.rs/feed/?rstr_script=lat';
 const OFFICIAL_INFO_URL = 'https://www.srbvoz.rs/wp-json/wp/v2/info_post?per_page=30&rstr_script=lat&_fields=id,date,date_gmt,link,title,content';

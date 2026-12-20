@@ -193,11 +193,18 @@ export const bgVozNetworkPath = (fromId: string, toId: string): string[] | undef
 
 const BUNDLED_TIMETABLE = publishedTimetable as PublishedTimetable;
 const LEGACY_TIMETABLE = legacyTimetable as PublishedTimetable;
-const BUNDLED_TIMETABLE_VERSION = BUNDLED_TIMETABLE.version ?? '2026/2027 BG:VOZ · provisional 36-date sample';
+const BUNDLED_TIMETABLE_VERSION = BUNDLED_TIMETABLE.version ?? '2026/2027 BG:VOZ · official PDF timetable';
 const LEGACY_TIMETABLE_VERSION = '2025/2026 BG:VOZ · previous official timetable';
-const OFFICIAL_TIMETABLE_HOSTS = new Set(['srbijavoz.rs', 'www.srbijavoz.rs', 'w3.srbvoz.rs']);
+const OFFICIAL_TIMETABLE_HOSTS = new Set(['srbijavoz.rs', 'www.srbijavoz.rs', 'srbvoz.rs', 'www.srbvoz.rs', 'w3.srbvoz.rs']);
 
-export type PublishedTimetableInfo = { version: string; validFrom: string; validTo: string; provisional: boolean };
+export type PublishedTimetableInfo = {
+  version: string;
+  validFrom: string;
+  validTo: string;
+  provisional: boolean;
+  /** True only for the archived 2025/2026 bundle valid through 12.12.2026. */
+  previous: boolean;
+};
 
 export function isTrustedOfficialTimetableSource(sourceUrl: string | undefined): boolean {
   if (!sourceUrl) return false;
@@ -257,6 +264,7 @@ function timetableInfo(timetable: PublishedTimetable): PublishedTimetableInfo {
     validFrom: timetable.validFrom,
     validTo: timetable.validTo,
     provisional: !legacy && /provisional/i.test(version),
+    previous: legacy,
   };
 }
 

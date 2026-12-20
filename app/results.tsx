@@ -100,7 +100,7 @@ export default function Results() {
   );
   const timetableNote = usesPublishedTimetable
     ? timetableValid
-      ? t(timetableInfo.provisional ? 'publishedScheduleNote' : 'previousScheduleNote')
+      ? t(timetableInfo.previous ? 'previousScheduleNote' : 'publishedScheduleNote')
       : t('publishedScheduleExpired', { from: timetableInfo.validFrom, to: timetableInfo.validTo })
     : usesBgVozNetwork
       ? t('bgBranchScheduleUnavailable')

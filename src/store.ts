@@ -149,7 +149,7 @@ export const useTracked = create<State>()(
       map: { fromId: null, toId: null, scale: 1, centerX: 0, centerY: 0 },
       reliability: {},
       feed: { updates: [], fetchedAt: null, available: false },
-      timetable: { version: '2026/2027 BG:VOZ · provisional 36-date sample', validFrom: '2026-12-13', validTo: '2027-12-11', updatedAt: null, source: 'bundled' as const },
+      timetable: { version: '2026/2027 BG:VOZ · official PDF timetable', validFrom: '2026-12-13', validTo: '2027-12-11', updatedAt: null, source: 'bundled' as const },
       lastNotified: {},
       lastSyncedAt: null,
       offlineRefreshPending: false,

@@ -53,7 +53,7 @@ export default function Schedule() {
   const timetableValid = isPublishedBgStation(st) && isPublishedBgTimetableValid(0);
   const list = timetableValid ? applyLive(data, updates) : [];
   const timetableLabel = isPublishedBgStation(st)
-    ? t(timetableInfo.provisional ? 'publishedTimetable' : 'previousTimetable')
+    ? t(timetableInfo.previous ? 'previousTimetable' : 'publishedTimetable')
     : isBgVozStation(st)
       ? t('bgBranchScheduleUnavailable')
       : t('scheduleNotLoaded');
@@ -69,7 +69,7 @@ export default function Schedule() {
           },
         ]
       : []),
-    ...(isPublishedBgStation(st) && timetableValid ? [{ text: t(timetableInfo.provisional ? 'publishedScheduleNote' : 'previousScheduleNote'), tone: 'warning' as const }] : []),
+    ...(isPublishedBgStation(st) && timetableValid ? [{ text: t(timetableInfo.previous ? 'previousScheduleNote' : 'publishedScheduleNote'), tone: 'warning' as const }] : []),
     { text: liveStatusText, tone: hasServer() && feed.available ? ('success' as const) : ('warning' as const) },
   ];
   const locate = async (): Promise<void> => {

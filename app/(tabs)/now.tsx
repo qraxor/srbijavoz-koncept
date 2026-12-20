@@ -83,7 +83,7 @@ export default function NowDepartures() {
   const liveStatusText = !hasServer() ? t('liveNeedsServer') : feed.available ? t('liveConfigured') : t('liveFeedUnavailable');
   const infoRows: InfoRow[] = [
     { text: timetableInfo, tone: isPublishedBgStation(stationId) && !timetableValid ? 'warning' : 'muted' },
-    ...(isPublishedBgStation(stationId) && timetableValid ? [{ text: t(currentTimetableInfo.provisional ? 'publishedScheduleNote' : 'previousScheduleNote'), tone: 'warning' as const }] : []),
+    ...(isPublishedBgStation(stationId) && timetableValid ? [{ text: t(currentTimetableInfo.previous ? 'previousScheduleNote' : 'publishedScheduleNote'), tone: 'warning' as const }] : []),
     { text: liveStatusText, tone: hasServer() && feed.available ? ('success' as const) : ('warning' as const) },
   ];
   const liveRows = useMemo(() => {
