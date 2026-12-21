@@ -19,7 +19,7 @@ import {
   type Trip,
 } from '../../src/data';
 import { hasServer, trainApi } from '../../src/api';
-import { applyLive, computeLeaveNow, countdownMin, type LiveUpdate } from '../../src/live';
+import { applyLive, computeLeaveNow, countdownMin } from '../../src/live';
 import { InfoButton, InfoSheet, OfflineBanner, OfflineDataCard, StationPickerModal, StatusBadge, TripCard, type InfoRow } from '../../src/ui';
 import { savedRouteLabel, upcomingRouteTrips } from '../../src/saved-routes';
 import { locateNearestStation } from '../../src/station-location';
@@ -86,21 +86,6 @@ export default function NowDepartures() {
     ...(isPublishedBgStation(stationId) && timetableValid ? [{ text: t(currentTimetableInfo.previous ? 'previousScheduleNote' : 'publishedScheduleNote'), tone: 'warning' as const }] : []),
     { text: liveStatusText, tone: hasServer() && feed.available ? ('success' as const) : ('warning' as const) },
   ];
-  const liveRows = useMemo(() => {
-    if (!feed.available) return [];
-    const today = serviceDateKey(0);
-    const rank = (update: LiveUpdate): number => (update.status === 'cancelled' ? 0 : update.status === 'delayed' ? 1 : 2);
-    return updates
-      .filter((update) => !update.serviceDate || update.serviceDate >= today)
-      .sort((a, b) => rank(a) - rank(b) || a.trainNumber - b.trainNumber)
-      .slice(0, 12);
-  }, [feed.available, updates]);
-  const noticeStatus = (update: LiveUpdate): { text: string; color: string } => {
-    if (update.status === 'cancelled') return { text: t('cancelled'), color: colors.accent };
-    if (update.status === 'delayed') return { text: t('delayed', { minutes: update.delayMin ?? 0 }), color: colors.warning };
-    return { text: t('noticeInfo'), color: colors.muted };
-  };
-
   const widgetMinute = Math.floor(clock / 60_000);
   const widgetTrip = heroTrip ?? (activeRoute ? nextTrips[0] : undefined);
   useEffect(() => {
@@ -302,30 +287,7 @@ export default function NowDepartures() {
             <Feather name="chevron-right" size={20} color={colors.muted} />
           </Pressable>
           <InfoSheet visible={infoOpen} onClose={() => setInfoOpen(false)} rows={infoRows} />
-          {liveRows.length > 0 && (
-            <View style={[s.liveCard, { backgroundColor: colors.surface }]}>
-              <Text style={[s.liveTitle, { color: colors.ink, fontSize: fontSize(16, settings.largeText) }]}>{t('allTrainsTitle')}</Text>
-              {liveRows.map((update) => {
-                const status = noticeStatus(update);
-                return (
-                  <View key={`${update.trainNumber}:${update.serviceDate ?? ''}:${update.publishedAt}`} style={[s.liveRow, { borderTopColor: colors.divider }]}>
-                    <View style={s.liveRowHead}>
-                      <Text style={[s.liveTrain, { color: colors.ink, fontSize: fontSize(15, settings.largeText) }]}>
-                        {t('trainNumber')} {update.trainNumber}
-                      </Text>
-                      <Text style={[s.liveStatus, { color: status.color }]}>{status.text}</Text>
-                    </View>
-                    {update.reason ? (
-                      <Text numberOfLines={2} style={[s.liveReason, { color: colors.muted }]}>
-                        {update.reason}
-                      </Text>
-                    ) : null}
-                  </View>
-                );
-              })}
-              {updates.length > liveRows.length && <Text style={[s.liveMore, { color: colors.muted }]}>{t('allTrainsMore', { count: updates.length - liveRows.length })}</Text>}
-            </View>
-          )}
+          {/* official statuses removed */}
           {nextTrips.length === 0 ? (
             timetableValid ? (
               <Text style={[s.empty, { color: colors.muted }]}>{t('noDepartures')}</Text>
