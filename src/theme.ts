@@ -36,3 +36,10 @@ const ColorsContext = createContext<Colors>(lightColors);
 export const ColorsProvider = ColorsContext.Provider;
 export const useColors = (): Colors => useContext(ColorsContext);
 export const fontSize = (size: number, large: boolean): number => Math.round(size * (large ? 1.2 : 1));
+export const fontName = {
+  heading: 'SpaceGrotesk_700Bold',
+  subheading: 'SpaceGrotesk_500Medium',
+  body: 'Inter_400Regular',
+  medium: 'Inter_500Medium',
+  semibold: 'Inter_600SemiBold',
+};
