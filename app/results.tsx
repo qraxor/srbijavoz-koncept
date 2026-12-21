@@ -14,7 +14,6 @@ import {
   filterTrips,
   getCurrentPublishedTimetableInfo,
   getPublishedTimetableInfo,
-  groundMinutesBetween,
   isPublishedBgStation,
   isPublishedBgTimetableValid,
   serviceDateKey,
@@ -30,37 +29,9 @@ import { useTranslation } from 'react-i18next';
 import { useTracked } from '../src/store';
 import { useNow } from '../src/useNow';
 import { ScreenMotion } from '../src/motion';
-import { applyLive, buildAlternative } from '../src/live';
-import { findPublishedTransferOptions, type TransferOption } from '../src/transfers';
-import { routeColor, routeForTrip } from '../src/routes';
+import { applyLive } from '../src/live';
 
-function TransferOptionCard({ option, onPress }: { option: TransferOption; onPress: () => void }) {
-  const colors = useColors();
-  const { t, i18n } = useTranslation();
-  const firstRoute = routeForTrip(option.first);
-  const secondRoute = routeForTrip(option.second);
-  return (
-    <Pressable accessibilityRole="button" onPress={onPress} style={[s.transfer, { backgroundColor: colors.surface, borderColor: colors.divider }]}>
-      <View style={s.transferLeg}>
-        {firstRoute ? <View style={[s.routeDot, { backgroundColor: routeColor(firstRoute, colors) }]} /> : null}
-        <Text style={[s.replacementTitle, { color: colors.ink }]}>
-          {option.first.number} · {fmtTime(option.first.depart)} → {stationName(option.via, i18n.language)} {fmtTime(option.first.arrive)}
-        </Text>
-      </View>
-      <Text style={[s.transferSlack, { color: option.slackMin < 8 ? colors.warning : colors.success }]}>
-        {t('transferSafe')} · {option.slackMin} min
-      </Text>
-      <View style={s.transferLeg}>
-        {secondRoute ? <View style={[s.routeDot, { backgroundColor: routeColor(secondRoute, colors) }]} /> : null}
-        <Text style={[s.replacementTitle, { color: colors.ink }]}>
-          {option.second.number} · {fmtTime(option.second.depart)} → {stationName(option.second.to, i18n.language)} {fmtTime(option.second.arrive)}
-        </Text>
-      </View>
-    </Pressable>
-  );
-}
-
-const fmtTime = (minutes: number): string => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+// const fmtTime = (minutes: number): string => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 
 export default function Results() {
   const router = useRouter();
@@ -92,12 +63,8 @@ export default function Results() {
   }, [loaded]);
   const effectiveTypes = useMemo(() => types.filter((type) => availableTypes.includes(type)), [types, availableTypes]);
   const trips = useMemo(() => filterTrips(enriched, { types: effectiveTypes, statuses, sort }), [enriched, sort, effectiveTypes, statuses]);
-  const cancelled = useMemo(() => trips.filter((trip) => trip.status === 'cancelled'), [trips]);
   const hasViableDirectTrip = enriched.some((trip) => trip.status !== 'cancelled');
-  const transferOptions = useMemo(
-    () => (timetableValid && !hasViableDirectTrip ? findPublishedTransferOptions(p.from, p.to, d, 5, nowMin, 5, now) : []),
-    [timetableValid, hasViableDirectTrip, p.from, p.to, d, nowMin, selectedDate],
-  );
+  const transferOptions = useMemo(() => (timetableValid && !hasViableDirectTrip ? [] : []), [timetableValid, hasViableDirectTrip, p.from, p.to, d, nowMin, selectedDate]);
   const timetableNote = usesPublishedTimetable
     ? timetableValid
       ? t(timetableInfo.previous ? 'previousScheduleNote' : 'publishedScheduleNote')
@@ -166,51 +133,7 @@ export default function Results() {
           data={trips}
           keyExtractor={(t) => t.id}
           contentContainerStyle={{ padding: 24, gap: 12 }}
-          ListHeaderComponent={
-            cancelled.length || transferOptions.length ? (
-              <View style={{ gap: 10, marginBottom: 8 }}>
-                {cancelled.map((cancelledTrip) => {
-                  const alternative = buildAlternative(enriched, cancelledTrip, groundMinutesBetween(cancelledTrip.from.id, cancelledTrip.to.id), nowMin);
-                  const ground = <Text style={[s.altText, { color: colors.ink }]}>{t('groundAlternative', { minutes: alternative.ground.minutes })}</Text>;
-                  const next = alternative.nextTrain ? (
-                    <Pressable accessibilityRole="button" onPress={() => router.push(`/trip/${alternative.nextTrain?.id}`)} style={[s.altLink, { backgroundColor: colors.soft }]}>
-                      <Text style={[s.altText, { color: colors.ink }]}>
-                        {t('nextTrain')} · {alternative.nextTrain.number} · {dayInfo(alternative.nextTrain.dayOffset, i18n.language).label} · {fmtTime(alternative.nextTrain.depart)}
-                      </Text>
-                    </Pressable>
-                  ) : (
-                    <Text style={[s.altText, { color: colors.muted }]}>{t('noReplacement')}</Text>
-                  );
-                  return (
-                    <View key={`alt-${cancelledTrip.id}`} style={[s.replacement, { backgroundColor: colors.surface, borderColor: colors.divider }]}>
-                      <Text style={[s.replacementTitle, { color: colors.accent }]}>
-                        {t('replacementTitle')} · {cancelledTrip.number}
-                      </Text>
-                      {alternative.ground.groundFirst ? (
-                        <>
-                          {ground}
-                          {next}
-                        </>
-                      ) : (
-                        <>
-                          {next}
-                          {ground}
-                        </>
-                      )}
-                      <Text style={[s.note, { color: colors.muted }]}>{t('groundEstimateNote')}</Text>
-                    </View>
-                  );
-                })}
-                {transferOptions.map((option) => (
-                  <TransferOptionCard
-                    key={`${option.first.id}-${option.second.id}`}
-                    option={option}
-                    onPress={() => router.push({ pathname: '/trip/[id]', params: { id: option.first.id, connection: option.second.id } })}
-                  />
-                ))}
-              </View>
-            ) : null
-          }
+          ListHeaderComponent={null}
           ListEmptyComponent={
             usesPublishedTimetable && !timetableValid ? null : isLoading ? (
               <Text style={[s.note, { color: colors.muted }]}>{t('loading')}</Text>
