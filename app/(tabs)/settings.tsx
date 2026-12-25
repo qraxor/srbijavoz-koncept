@@ -12,7 +12,7 @@ import { hasServer } from '../../src/api';
 import { ensureNotificationPermission } from '../../src/notify';
 import { stationById, stationName } from '../../src/data';
 import { isValidRouteTime, sanitizeSavedRoute, savedRouteLabel } from '../../src/saved-routes';
-import { InfoButton, InfoSheet, OfflineBanner, StationField, type InfoRow } from '../../src/ui';
+import { InfoButton, InfoSheet, OfflineBanner, SegmentedControl, StationField, Toggle, type InfoRow } from '../../src/ui';
 import Constants from 'expo-constants';
 
 const languages: Array<{ id: Language; label: string }> = [
@@ -157,32 +157,35 @@ export default function SettingsScreen() {
           </View>
           <InfoSheet visible={infoOpen} onClose={() => setInfoOpen(false)} rows={infoRows} />
           <Text style={[s.label, { color: colors.muted }]}>{t('language')}</Text>
-          {languages.map((lang) => (
-            <Pressable
-              key={lang.id}
-              accessibilityRole="radio"
-              accessibilityState={{ checked: settings.language === lang.id }}
-              onPress={() => setSettings({ language: lang.id })}
-              style={[s.row, { backgroundColor: colors.surface }]}
-            >
-              <Text style={[s.text, { color: colors.ink, fontSize: fontSize(15, settings.largeText) }]}>{lang.label}</Text>
-              <Text style={[s.text, { color: colors.ink }]}>{settings.language === lang.id ? '✓' : ''}</Text>
-            </Pressable>
-          ))}
-          <Text style={[s.label, { color: colors.muted }]}>{t('theme')}</Text>
-          <View style={s.choices}>
-            {(['light', 'dark', 'system'] as const).map((theme) => (
-              <Pressable
-                key={theme}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: settings.theme === theme }}
-                onPress={() => setSettings({ theme })}
-                style={[s.chip, { backgroundColor: settings.theme === theme ? colors.ink : colors.surface }]}
-              >
-                <Text style={[s.text, { color: settings.theme === theme ? colors.bg : colors.ink }]}>{t(theme)}</Text>
-              </Pressable>
-            ))}
+          <View style={[s.group, { backgroundColor: colors.surface }]}>
+            {languages.map((lang, index) => {
+              const selected = settings.language === lang.id;
+              return (
+                <Pressable
+                  key={lang.id}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected }}
+                  onPress={() => setSettings({ language: lang.id })}
+                  style={[s.groupRow, index > 0 && { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.divider }]}
+                >
+                  <Text style={[s.text, { color: colors.ink, fontSize: fontSize(15, settings.largeText) }]}>{lang.label}</Text>
+                  <View style={[s.radio, { borderColor: selected ? colors.accent : colors.muted, backgroundColor: selected ? colors.accent : 'transparent' }]}>
+                    {selected ? <Feather name="check" size={13} color="#fff" accessibilityHidden /> : null}
+                  </View>
+                </Pressable>
+              );
+            })}
           </View>
+          <Text style={[s.label, { color: colors.muted }]}>{t('theme')}</Text>
+          <SegmentedControl
+            options={[
+              { id: 'light', label: t('light') },
+              { id: 'dark', label: t('dark') },
+              { id: 'system', label: t('system') },
+            ]}
+            value={settings.theme}
+            onChange={(theme) => setSettings({ theme })}
+          />
           <Pressable
             accessibilityRole="switch"
             accessibilityState={{ checked: settings.largeText }}
@@ -190,7 +193,7 @@ export default function SettingsScreen() {
             style={[s.row, { backgroundColor: colors.surface }]}
           >
             <Text style={[s.text, { color: colors.ink }]}>{t('largeText')}</Text>
-            <Text style={[s.text, { color: colors.ink }]}>{settings.largeText ? '✓' : '○'}</Text>
+            <Toggle value={settings.largeText} />
           </Pressable>
           <Pressable
             accessibilityRole="switch"
@@ -202,7 +205,7 @@ export default function SettingsScreen() {
             style={[s.row, { backgroundColor: colors.surface }]}
           >
             <Text style={[s.text, { color: colors.ink }]}>{t('notifications')}</Text>
-            <Text style={[s.text, { color: colors.ink }]}>{settings.notifications ? '✓' : '○'}</Text>
+            <Toggle value={settings.notifications} />
           </Pressable>
 
           <Text style={[s.label, { color: colors.muted }]}>{t('savedRoutes')}</Text>
@@ -225,7 +228,9 @@ export default function SettingsScreen() {
                       {stationName(stationById(route.from), i18n.language)} → {stationName(stationById(route.to), i18n.language)} · {route.departureTime}
                     </Text>
                   </View>
-                  <Text style={[s.small, { color: active ? colors.accent : colors.muted, fontWeight: '700' }]}>{active ? t('activeRoute') : '○'}</Text>
+                  <View style={[s.radio, { borderColor: active ? colors.accent : colors.muted, backgroundColor: active ? colors.accent : 'transparent' }]}>
+                    {active ? <Feather name="check" size={13} color="#fff" accessibilityHidden /> : null}
+                  </View>
                 </Pressable>
                 <View style={s.routeActions}>
                   <Pressable
@@ -233,12 +238,10 @@ export default function SettingsScreen() {
                     accessibilityState={{ checked: route.enabled }}
                     accessibilityLabel={`${t('routeEnabled')}: ${label}`}
                     onPress={() => updateSavedRoute(route.id, { enabled: !route.enabled })}
-                    style={[s.routeAction, { backgroundColor: colors.soft }]}
+                    style={[s.routeAction, { backgroundColor: route.enabled ? colors.ink : colors.soft }]}
                   >
-                    <Feather name={route.enabled ? 'bell' : 'bell-off'} size={15} color={colors.ink} accessibilityHidden />
-                    <Text style={[s.small, { color: colors.ink, fontWeight: '600' }]}>
-                      {t('notifications')} {route.enabled ? '✓' : '○'}
-                    </Text>
+                    <Feather name={route.enabled ? 'bell' : 'bell-off'} size={15} color={route.enabled ? colors.bg : colors.ink} accessibilityHidden />
+                    <Text style={[s.small, { color: route.enabled ? colors.bg : colors.ink, fontWeight: '600' }]}>{t('notifications')}</Text>
                   </Pressable>
                   <Pressable accessibilityRole="button" accessibilityLabel={`${t('editRoute')}: ${label}`} onPress={() => openEdit(route)} style={[s.routeAction, { backgroundColor: colors.soft }]}>
                     <Feather name="edit-2" size={15} color={colors.ink} accessibilityHidden />
@@ -317,7 +320,7 @@ export default function SettingsScreen() {
                 style={[s.row, { backgroundColor: colors.soft }]}
               >
                 <Text style={[s.text, { color: colors.ink, flex: 1 }]}>{t('routeEnabled')}</Text>
-                <Text style={[s.text, { color: colors.ink }]}>{draft.enabled ? '✓' : '○'}</Text>
+                <Toggle value={draft.enabled} />
               </Pressable>
               {editorError ? (
                 <Text accessibilityLiveRegion="polite" style={[s.small, { color: colors.accent, fontWeight: '600' }]}>
@@ -339,8 +342,6 @@ export default function SettingsScreen() {
               <Feather name="plus" size={18} color={colors.ink} accessibilityHidden />
             </Pressable>
           )}
-          <Text style={[s.small, { color: colors.muted }]}>{t('quietHoursHelp')}</Text>
-
           <Text style={[s.label, { color: colors.muted }]}>{t('quietHours')}</Text>
           <Pressable
             accessibilityRole="switch"
@@ -349,13 +350,16 @@ export default function SettingsScreen() {
             style={[s.row, { backgroundColor: colors.surface }]}
           >
             <Text style={[s.text, { color: colors.ink }]}>{t('quietHoursOn')}</Text>
-            <Text style={[s.text, { color: colors.ink }]}>{settings.quietHours.enabled ? '✓' : '○'}</Text>
+            <Toggle value={settings.quietHours.enabled} />
           </Pressable>
+          <Text style={[s.small, { color: colors.muted }]}>{t('quietHoursHelp')}</Text>
           <Pressable accessibilityRole="button" onPress={clearRecent} style={[s.row, { backgroundColor: colors.surface }]}>
             <Text style={[s.text, { color: colors.ink }]}>{t('clearSearch')}</Text>
+            <Feather name="rotate-ccw" size={16} color={colors.muted} accessibilityHidden />
           </Pressable>
           <Pressable accessibilityRole="button" onPress={clearData} style={[s.row, { backgroundColor: colors.surface }]}>
             <Text style={[s.text, { color: colors.ink }]}>{t('clearData')}</Text>
+            <Feather name="trash-2" size={16} color={colors.muted} accessibilityHidden />
           </Pressable>
           <Text style={[s.label, { color: colors.muted }]}>{t('about')}</Text>
           <Text style={[s.text, { color: colors.ink }]}>SrbijaVoz koncept · {Constants.expoConfig?.version ?? ''}</Text>
@@ -375,10 +379,12 @@ const s = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   h1: { flex: 1, fontSize: 32, fontWeight: '700', color: c.ink, fontFamily: 'Unbounded_700Bold' },
   label: { color: c.muted, fontSize: 13, fontWeight: '600', marginTop: 10 },
-  row: { minHeight: 50, backgroundColor: c.surface, borderRadius: 14, paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  row: { minHeight: 52, backgroundColor: c.surface, borderRadius: 16, paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
   text: { color: c.ink, fontSize: 15 },
+  group: { borderRadius: 18, paddingHorizontal: 16 },
+  groupRow: { minHeight: 48, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, alignItems: 'center', justifyContent: 'center' },
   choices: { flexDirection: 'row', gap: 8 },
-  chip: { backgroundColor: c.surface, borderRadius: 16, padding: 12, flex: 1, alignItems: 'center' },
   miniChip: { minWidth: 48, height: 40, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
   routePanel: { borderRadius: 18, padding: 16, gap: 9 },
   routeHead: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },

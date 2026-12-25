@@ -23,7 +23,7 @@ import {
   TrainType,
   Status,
 } from '../src/data';
-import { InfoButton, InfoSheet, OfflineBanner, TripCard, type InfoRow } from '../src/ui';
+import { InfoButton, InfoSheet, OfflineBanner, SegmentedControl, TripCard, type InfoRow } from '../src/ui';
 import { useQuery } from '@tanstack/react-query';
 import { hasServer, trainApi } from '../src/api';
 import { useTranslation } from 'react-i18next';
@@ -31,6 +31,8 @@ import { useTracked } from '../src/store';
 import { useNow } from '../src/useNow';
 import { ScreenMotion } from '../src/motion';
 import { applyLive } from '../src/live';
+
+const ItemSeparator = () => <View style={s.sep} />;
 
 export default function Results() {
   const router = useRouter();
@@ -61,6 +63,7 @@ export default function Results() {
   }, [loaded]);
   const effectiveTypes = useMemo(() => types.filter((type) => availableTypes.includes(type)), [types, availableTypes]);
   const trips = useMemo(() => filterTrips(enriched, { types: effectiveTypes, statuses, sort }), [enriched, sort, effectiveTypes, statuses]);
+  const activeFilterCount = effectiveTypes.length + statuses.length;
   const timetableNote = usesPublishedTimetable
     ? timetableValid
       ? t(timetableInfo.previous ? 'previousScheduleNote' : 'publishedScheduleNote')
@@ -106,18 +109,29 @@ export default function Results() {
             </Pressable>
           ))}
         </ScrollView>
-        <View style={s.sort}>
-          <Pressable accessibilityRole="button" accessibilityState={{ selected: sort === 'time' }} onPress={() => setSort('time')}>
-            <Text style={[s.sortText, { color: colors.ink }]}>{t('sortTime')}</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" accessibilityState={{ selected: sort === 'duration' }} onPress={() => setSort('duration')}>
-            <Text style={[s.sortText, { color: colors.ink }]}>{t('sortDuration')}</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => setFilterOpen(true)}>
-            <Text style={[s.sortText, { color: colors.accent }]}>
-              {t('filters')}
-              {types.length + statuses.length ? ` · ${types.length + statuses.length}` : ''}
-            </Text>
+        <View style={s.controls}>
+          <SegmentedControl
+            options={[
+              { id: 'time', label: t('sortTime') },
+              { id: 'duration', label: t('sortDuration') },
+            ]}
+            value={sort}
+            onChange={setSort}
+            style={s.sortControl}
+          />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t('filters')}
+            onPress={() => setFilterOpen(true)}
+            style={[s.filterButton, { backgroundColor: activeFilterCount ? colors.ink : colors.surface }]}
+          >
+            <Feather name="sliders" size={15} color={activeFilterCount ? colors.bg : colors.ink} accessibilityHidden />
+            <Text style={[s.filterT, { color: activeFilterCount ? colors.bg : colors.ink }]}>{t('filters')}</Text>
+            {activeFilterCount ? (
+              <View style={s.filterCount}>
+                <Text style={s.filterCountT}>{activeFilterCount}</Text>
+              </View>
+            ) : null}
           </Pressable>
         </View>
         {isError && loaded && (!usesPublishedTimetable || timetableValid) && (
@@ -128,8 +142,8 @@ export default function Results() {
         <FlashList
           data={trips}
           keyExtractor={(t) => t.id}
-          contentContainerStyle={{ padding: 24, gap: 12 }}
-          ListHeaderComponent={null}
+          contentContainerStyle={{ padding: 24, paddingBottom: 40 }}
+          ItemSeparatorComponent={ItemSeparator}
           ListEmptyComponent={
             usesPublishedTimetable && !timetableValid ? null : isLoading ? (
               <Text style={[s.note, { color: colors.muted }]}>{t('loading')}</Text>
@@ -153,38 +167,46 @@ export default function Results() {
                 </Pressable>
               </View>
               <Text style={[s.filterLabel, { color: colors.muted }]}>{t('trainType')}</Text>
-              {availableTypes.map((type) => (
-                <Pressable
-                  key={type}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: effectiveTypes.includes(type) }}
-                  onPress={() => setTypes((prev) => (prev.includes(type) ? prev.filter((x) => x !== type) : [...prev, type]))}
-                  style={s.filterRow}
-                >
-                  <Text style={[s.filterText, { color: colors.ink }]}>{type}</Text>
-                  <Text style={{ color: colors.ink }}>{types.includes(type) ? '✓' : '○'}</Text>
-                </Pressable>
-              ))}
+              <View style={s.filterChips}>
+                {availableTypes.map((type) => {
+                  const on = effectiveTypes.includes(type);
+                  return (
+                    <Pressable
+                      key={type}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: on }}
+                      onPress={() => setTypes((prev) => (prev.includes(type) ? prev.filter((x) => x !== type) : [...prev, type]))}
+                      style={[s.filterChip, { backgroundColor: on ? colors.ink : colors.soft }]}
+                    >
+                      <Text style={[s.filterChipT, { color: on ? colors.bg : colors.ink, fontSize: fontSize(14, largeText) }]}>{type}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
               <Text style={[s.filterLabel, { color: colors.muted }]}>{t('status')}</Text>
-              {(
-                [
-                  { id: 'scheduled', label: t('scheduled') },
-                  { id: 'onTime', label: t('onTime') },
-                  { id: 'delayed', label: t('late') },
-                  { id: 'cancelled', label: t('cancelled') },
-                ] as const
-              ).map(({ id, label }) => (
-                <Pressable
-                  key={id}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{ checked: statuses.includes(id) }}
-                  onPress={() => setStatuses((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))}
-                  style={s.filterRow}
-                >
-                  <Text style={[s.filterText, { color: colors.ink }]}>{label}</Text>
-                  <Text style={{ color: colors.ink }}>{statuses.includes(id) ? '✓' : '○'}</Text>
-                </Pressable>
-              ))}
+              <View style={s.filterChips}>
+                {(
+                  [
+                    { id: 'scheduled', label: t('scheduled') },
+                    { id: 'onTime', label: t('onTime') },
+                    { id: 'delayed', label: t('late') },
+                    { id: 'cancelled', label: t('cancelled') },
+                  ] as const
+                ).map(({ id, label }) => {
+                  const on = statuses.includes(id);
+                  return (
+                    <Pressable
+                      key={id}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: on }}
+                      onPress={() => setStatuses((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))}
+                      style={[s.filterChip, { backgroundColor: on ? colors.ink : colors.soft }]}
+                    >
+                      <Text style={[s.filterChipT, { color: on ? colors.bg : colors.ink, fontSize: fontSize(14, largeText) }]}>{label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
               <View style={s.sheetActions}>
                 <Pressable
                   accessibilityRole="button"
@@ -218,20 +240,26 @@ const s = StyleSheet.create({
   day: { width: 60, height: 72, borderRadius: 16, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
   dow: { fontSize: 12, color: c.muted },
   dom: { fontSize: 22, fontWeight: '700', color: c.ink, fontFamily: 'Unbounded_700Bold' },
-  sort: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 12 },
-  sortText: { color: c.ink, fontSize: 14, padding: 8 },
-  note: { color: c.muted, textAlign: 'center', padding: 12, fontSize: 12 },
-  offline: { color: c.warning, textAlign: 'center', paddingVertical: 6, fontSize: 13, fontWeight: '600' },
+  sep: { height: 10 },
+  controls: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 24, paddingTop: 14 },
+  sortControl: { flex: 1 },
+  filterButton: { minHeight: 44, borderRadius: 15, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  filterT: { fontSize: 13, fontWeight: '600' },
+  filterCount: { minWidth: 18, height: 18, borderRadius: 9, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
+  filterCountT: { color: '#fff', fontSize: 11, fontWeight: '700' },
+  note: { color: c.muted, textAlign: 'center', padding: 12, fontSize: 13 },
+  offline: { color: c.warning, textAlign: 'center', paddingVertical: 6, paddingHorizontal: 24, fontSize: 13, fontWeight: '600' },
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#00000066' },
-  sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24 },
+  sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24, paddingBottom: 32 },
   sheetHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   sheetTitle: { fontSize: 22, fontWeight: '700', fontFamily: 'Unbounded_700Bold' },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
-  filterLabel: { marginTop: 10, marginBottom: 4, fontSize: 13, fontWeight: '600' },
-  filterRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  filterText: { fontSize: 15 },
-  sheetActions: { flexDirection: 'row', gap: 12, marginTop: 12 },
+  filterLabel: { marginTop: 14, marginBottom: 8, fontSize: 13, fontWeight: '600' },
+  filterChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  filterChip: { minHeight: 40, borderRadius: 20, paddingHorizontal: 14, alignItems: 'center', justifyContent: 'center' },
+  filterChipT: { fontSize: 14, fontWeight: '600' },
+  sheetActions: { flexDirection: 'row', gap: 12, marginTop: 18 },
   reset: { flex: 1, minHeight: 48, justifyContent: 'center', alignItems: 'center', backgroundColor: c.soft, borderRadius: 14 },
   apply: { flex: 2, minHeight: 48, justifyContent: 'center', alignItems: 'center', borderRadius: 14 },
-  applyText: { color: '#fff', fontWeight: '600' },
+  applyText: { color: '#fff', fontWeight: '700' },
 });

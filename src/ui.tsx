@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, FlatList, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Alert, Animated, FlatList, Modal, Pressable, ScrollView, StyleProp, StyleSheet, TextInput, View, ViewStyle } from 'react-native';
 import { Text } from './typography';
 import { Feather } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -141,7 +141,65 @@ export function StatusBadge({ trip }: { trip: Trip }) {
     cancelled: { label: t('cancelled'), col: colors.accent },
   } as const;
   const m = map[trip.status];
-  return <Text style={{ color: m.col, fontSize: fontSize(13, largeText), fontWeight: '600' }}>{m.label}</Text>;
+  return (
+    <View style={s.statusRow}>
+      <View style={[s.statusDot, { backgroundColor: m.col }]} accessibilityElementsHidden importantForAccessibility="no" />
+      <Text style={{ color: m.col, fontSize: fontSize(13, largeText), fontWeight: '600' }}>{m.label}</Text>
+    </View>
+  );
+}
+
+/**
+ * Compact two-option/multi-option segmented bar with a single selected state.
+ * Used for timetable direction, result sorting and theme selection.
+ */
+export function SegmentedControl<T extends string>({
+  options,
+  value,
+  onChange,
+  style,
+}: {
+  options: ReadonlyArray<{ id: T; label: string }>;
+  value: T;
+  onChange: (id: T) => void;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const colors = useColors();
+  const largeText = useTracked((state) => state.settings.largeText);
+  return (
+    <View style={[s.segment, { backgroundColor: colors.surface }, style]}>
+      {options.map((option) => {
+        const selected = option.id === value;
+        return (
+          <Pressable
+            key={option.id}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            onPress={() => onChange(option.id)}
+            style={[s.segmentItem, selected && { backgroundColor: colors.ink }]}
+          >
+            <Text numberOfLines={1} style={[s.segmentT, { color: selected ? colors.bg : colors.ink, fontSize: fontSize(13, largeText) }]}>
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Visual on/off switch for rows whose Pressable already exposes the switch role. */
+export function Toggle({ value }: { value: boolean }) {
+  const colors = useColors();
+  return (
+    <View
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      style={[s.toggleTrack, { backgroundColor: value ? colors.accent : colors.switchOff, justifyContent: value ? 'flex-end' : 'flex-start' }]}
+    >
+      <View style={s.toggleThumb} />
+    </View>
+  );
 }
 
 export const TripCard = memo(function TripCard({ trip, onPress }: { trip: Trip & Partial<Pick<EnrichedTrip, 'live' | 'source' | 'sourceTime'>>; onPress: (trip: Trip) => void }) {
@@ -157,9 +215,10 @@ export const TripCard = memo(function TripCard({ trip, onPress }: { trip: Trip &
     }
     lastPlatform.current = currentPlatform;
   }, [currentPlatform, pulse]);
-  const source = trip.source ? sourceMark(trip as EnrichedTrip) : t('sourceSchedule');
   const route = routeForTrip(trip);
   const routeTint = route ? routeColor(route, colors) : undefined;
+  const liveSource = trip.source === 'feed' ? sourceMark(trip as EnrichedTrip) : null;
+  const cancelled = trip.status === 'cancelled';
   return (
     <Animated.View style={{ opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [1, 0.62] }) }}>
       <MotionPressable
@@ -169,39 +228,47 @@ export const TripCard = memo(function TripCard({ trip, onPress }: { trip: Trip &
           s.card,
           {
             backgroundColor: colors.surface,
-            borderLeftWidth: routeTint || trip.status === 'cancelled' ? 4 : 0,
-            borderLeftColor: trip.status === 'cancelled' ? colors.accent : (routeTint ?? colors.accent),
+            borderLeftWidth: routeTint || cancelled ? 4 : 0,
+            borderLeftColor: cancelled ? colors.accent : (routeTint ?? colors.accent),
           },
         ]}
       >
-        <View style={s.row}>
-          <View style={{ alignItems: 'flex-start' }}>
-            <Text style={[s.time, { color: colors.ink, fontSize: fontSize(28, largeText) }]}>{fmt(trip.depart)}</Text>
-            <Text style={[s.source, { color: colors.muted }]}>{source}</Text>
+        <View style={s.timeRow}>
+          <Text numberOfLines={1} style={[s.time, { color: colors.ink, fontSize: fontSize(24, largeText) }]}>
+            {fmt(trip.depart)}
+          </Text>
+          <View style={[s.line, { backgroundColor: colors.divider }]}>
+            <View style={[s.dot, { backgroundColor: routeTint ?? colors.accent }]} />
           </View>
-          <View style={s.line}>
-            <View style={s.dot} />
-          </View>
-          <View style={{ alignItems: 'flex-end' }}>
-            <Text style={[s.time, { color: colors.ink, fontSize: fontSize(28, largeText) }]}>{fmt(trip.arrive)}</Text>
-            <Text style={[s.source, { color: colors.muted }]}>{trip.platform ? t('platform', { number: trip.platform }) : ' '}</Text>
-          </View>
-        </View>
-        <View style={[s.row, { marginTop: 8 }]}>
-          <Text style={[s.sub, { color: colors.muted, fontSize: fontSize(14, largeText) }]}>
-            {dur(trip.duration)} · {t('direct')}
+          <Text numberOfLines={1} style={[s.time, { color: colors.ink, fontSize: fontSize(24, largeText) }]}>
+            {fmt(trip.arrive)}
           </Text>
         </View>
-        <View style={[s.row, { marginTop: 8 }]}>
-          <View style={[s.pill, { backgroundColor: colors.soft }]}>
-            {routeTint ? <View style={[s.routeDot, { backgroundColor: routeTint }]} /> : null}
-            <Text style={[s.pillT, { color: colors.ink }]}>
-              {trip.type} {trip.number}
-            </Text>
+        <Text style={[s.sub, { color: colors.muted, fontSize: fontSize(13, largeText) }]}>
+          {dur(trip.duration)} · {t('direct')}
+        </Text>
+        <View style={s.footer}>
+          <View style={s.pills}>
+            <View style={[s.pill, { backgroundColor: colors.soft }]}>
+              {routeTint ? <View style={[s.routeDot, { backgroundColor: routeTint }]} /> : null}
+              <Text numberOfLines={1} style={[s.pillT, { color: colors.ink, fontSize: fontSize(12, largeText) }]}>
+                {trip.type} {trip.number}
+              </Text>
+            </View>
+            {trip.platform ? (
+              <View style={[s.pill, { backgroundColor: colors.soft }]}>
+                <Text numberOfLines={1} style={[s.pillT, { color: colors.ink, fontSize: fontSize(12, largeText) }]}>
+                  {t('platform', { number: trip.platform })}
+                </Text>
+              </View>
+            ) : null}
           </View>
-          <StatusBadge trip={trip} />
+          <View style={s.statusCol}>
+            <StatusBadge trip={trip} />
+            {liveSource ? <Text style={[s.liveSource, { color: colors.muted }]}>{liveSource}</Text> : null}
+          </View>
         </View>
-        {trip.live?.reason ? <Text style={[s.liveReason, { color: trip.status === 'cancelled' ? colors.accent : colors.muted }]}>{trip.live.reason}</Text> : null}
+        {trip.live?.reason ? <Text style={[s.liveReason, { color: cancelled ? colors.accent : colors.muted }]}>{trip.live.reason}</Text> : null}
       </MotionPressable>
     </Animated.View>
   );
@@ -333,17 +400,27 @@ export function StationField({ label, value, onChange, accent }: { label: string
 }
 
 const s = StyleSheet.create({
-  card: { backgroundColor: c.surface, borderRadius: r.card, padding: 18 },
-  row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  time: { fontSize: 28, fontWeight: '700', color: c.ink, fontFamily: 'Unbounded_700Bold' },
-  line: { flex: 1, height: 2, backgroundColor: c.divider, marginHorizontal: 12, justifyContent: 'center', alignItems: 'center' },
+  card: { backgroundColor: c.surface, borderRadius: r.card, padding: 16 },
+  timeRow: { flexDirection: 'row', alignItems: 'center' },
+  time: { fontSize: 24, fontWeight: '700', color: c.ink, fontFamily: 'Unbounded_700Bold' },
+  line: { flex: 1, height: 2, backgroundColor: c.divider, marginHorizontal: 10, justifyContent: 'center', alignItems: 'center' },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.accent },
-  sub: { fontSize: 14, color: c.muted },
-  source: { fontSize: 10, lineHeight: 13, marginTop: 1 },
+  sub: { fontSize: 13, color: c.muted, marginTop: 4 },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 10 },
+  pills: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, flexShrink: 1 },
+  statusCol: { alignItems: 'flex-end', gap: 1, flexShrink: 1 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  liveSource: { fontSize: 10, lineHeight: 13 },
   liveReason: { fontSize: 12, lineHeight: 17, fontWeight: '500', marginTop: 8 },
-  pill: { backgroundColor: c.soft, borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  pill: { backgroundColor: c.soft, borderRadius: 10, paddingHorizontal: 9, paddingVertical: 4, flexDirection: 'row', alignItems: 'center', gap: 6 },
   pillT: { fontSize: 12, fontWeight: '600', color: c.ink },
   routeDot: { width: 8, height: 8, borderRadius: 4 },
+  segment: { flexDirection: 'row', borderRadius: 15, padding: 3, gap: 3 },
+  segmentItem: { flex: 1, minHeight: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
+  segmentT: { fontSize: 13, fontWeight: '600' },
+  toggleTrack: { width: 46, height: 28, borderRadius: 14, padding: 3, flexDirection: 'row' },
+  toggleThumb: { width: 22, height: 22, borderRadius: 11, backgroundColor: '#FFFFFF' },
   field: { flexDirection: 'row', alignItems: 'center', gap: 14, minHeight: 64, paddingHorizontal: 4 },
   mark: { width: 10, height: 10, borderRadius: 5 },
   fl: { fontSize: 12, color: c.muted },

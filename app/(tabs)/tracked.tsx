@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from '../../src/typography';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { c, useColors } from '../../src/theme';
 import { Trip, getPublishedTimetableInfo, isPublishedBgStation, serviceDateKey, tripFromId } from '../../src/data';
@@ -11,6 +12,8 @@ import { useTracked } from '../../src/store';
 import { useTranslation } from 'react-i18next';
 import { ScreenMotion } from '../../src/motion';
 import { useNow } from '../../src/useNow';
+
+const TrackedSeparator = () => <View style={s.sep} />;
 
 export default function Tracked() {
   const router = useRouter();
@@ -47,12 +50,17 @@ export default function Tracked() {
         <FlashList
           data={trips}
           keyExtractor={(t) => t.id}
-          contentContainerStyle={{ padding: 24, gap: 12 }}
+          contentContainerStyle={{ padding: 24, paddingBottom: 40 }}
+          ItemSeparatorComponent={TrackedSeparator}
           ListHeaderComponent={expiredScheduleMessage && trips.length > 0 ? <Text style={[s.note, { color: colors.warning }]}>{expiredScheduleMessage}</Text> : null}
           ListEmptyComponent={
-            <View>
+            <View style={s.emptyWrap}>
+              <View style={[s.emptyIcon, { backgroundColor: colors.soft }]}>
+                <Feather name="bookmark" size={22} color={colors.ink} accessibilityHidden />
+              </View>
               <Text style={[s.empty, { color: expiredScheduleMessage ? colors.warning : colors.muted }]}>{expiredScheduleMessage ?? t('trackingEmpty')}</Text>
-              <Pressable accessibilityRole="button" onPress={() => router.push('/')} style={s.button}>
+              <Pressable accessibilityRole="button" onPress={() => router.push('/')} style={[s.button, { backgroundColor: colors.accent }]}>
+                <Feather name="search" size={16} color="#fff" accessibilityHidden />
                 <Text style={s.buttonText}>{t('find')}</Text>
               </Pressable>
             </View>
@@ -67,8 +75,11 @@ export default function Tracked() {
 const s = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 24, paddingTop: 16 },
   h1: { fontSize: 32, fontWeight: '700', color: c.ink, fontFamily: 'Unbounded_700Bold' },
-  empty: { color: c.muted, textAlign: 'center', marginTop: 32, fontSize: 15 },
-  note: { color: c.muted, fontSize: 12, textAlign: 'center', marginTop: 24 },
-  button: { marginTop: 16, minHeight: 48, borderRadius: 14, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },
-  buttonText: { color: '#fff', fontWeight: '600' },
+  sep: { height: 10 },
+  emptyWrap: { alignItems: 'center', paddingTop: 24 },
+  emptyIcon: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
+  empty: { color: c.muted, textAlign: 'center', fontSize: 14, lineHeight: 21 },
+  note: { color: c.muted, fontSize: 12, textAlign: 'center', marginBottom: 10 },
+  button: { marginTop: 16, minHeight: 48, paddingHorizontal: 22, borderRadius: 14, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 },
+  buttonText: { color: '#fff', fontWeight: '600', fontSize: 15 },
 });

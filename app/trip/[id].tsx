@@ -274,22 +274,24 @@ export default function TripDetail() {
             ) : null}
           </View>
           <View style={[s.card, { backgroundColor: colors.surface, borderLeftWidth: currentTrip.status === 'cancelled' ? 4 : 0, borderLeftColor: colors.accent }]}>
-            {currentTrip.stops.map((stop, index) => (
-              <View key={`${stop.station.id}-${index}`} style={s.stop}>
-                <View style={{ width: 64 }}>
-                  <Text style={[s.t, { color: colors.ink, fontSize: fontSize(13, largeText) }]}>{fmt(stop.time + currentTrip.delay)}</Text>
-                  <Text style={[s.sourceTiny, { color: colors.muted }]}>{scheduledSource}</Text>
+            {currentTrip.stops.map((stop, index) => {
+              const endpoint = index === 0 || index === currentTrip.stops.length - 1;
+              return (
+                <View key={`${stop.station.id}-${index}`} style={s.stop}>
+                  <Text style={[s.t, { color: endpoint ? colors.ink : colors.muted, fontSize: fontSize(14, largeText) }]}>{fmt(stop.time + currentTrip.delay)}</Text>
+                  <View style={s.rail}>
+                    <View style={[s.dot, { backgroundColor: endpoint ? colors.accent : colors.ink }, endpoint && { width: 10, height: 10, borderRadius: 5, marginTop: 5 }]} />
+                    {index < currentTrip.stops.length - 1 && <View style={[s.seg, { backgroundColor: colors.divider }]} />}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={[s.n, { color: colors.ink, fontFamily: endpoint ? 'Onest_700Bold' : 'Onest_500Medium', fontSize: fontSize(14, largeText) }]}>
+                      {stationName(stop.station, i18n.language)}
+                    </Text>
+                    {stationClosedNow(stop.station) && <Text style={{ color: colors.warning, fontSize: 12, marginTop: 2 }}>{t('stationClosed')}</Text>}
+                  </View>
                 </View>
-                <View style={s.rail}>
-                  <View style={[s.dot, { backgroundColor: colors.ink }, (index === 0 || index === currentTrip.stops.length - 1 || index === 1) && { backgroundColor: colors.accent }]} />
-                  {index < currentTrip.stops.length - 1 && <View style={[s.seg, { backgroundColor: colors.divider }]} />}
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[s.n, { color: colors.ink, fontSize: fontSize(13, largeText) }]}>{stationName(stop.station, i18n.language)}</Text>
-                  {stationClosedNow(stop.station) && <Text style={{ color: colors.warning, fontSize: 11 }}>{t('stationClosed')}</Text>}
-                </View>
-              </View>
-            ))}
+              );
+            })}
           </View>
 
           {secondTrip && transferCheck && (
@@ -301,42 +303,49 @@ export default function TripDetail() {
             </View>
           )}
 
-          <View style={s.buttonRow}>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => {
-                toggle(id);
-                if (!tracked) Alert.alert(t('tracking'), t('liveNeedsServer'));
-              }}
-              style={[s.btn, tracked && { backgroundColor: colors.ink }]}
-            >
-              <Feather name="bookmark" size={18} color={colors.bg} />
-              <Text style={[s.btnT, { color: colors.bg }]}>{tracked ? t('trackedOn') : t('tracking')}</Text>
-            </Pressable>
-            <Pressable accessibilityRole="button" onPress={() => toggleWatched(id)} style={[s.btn, { backgroundColor: watched ? colors.accent : colors.soft }]}>
-              <Feather name="eye" size={18} color={watched ? '#fff' : colors.ink} />
-              <Text style={[s.btnT, { color: watched ? '#fff' : colors.ink }]}>{watched ? t('meetingOff') : t('meetTrain')}</Text>
-            </Pressable>
-          </View>
-
-          <View style={s.buttonRow}>
+          <View style={s.primaryRow}>
             <Pressable
               accessibilityRole="button"
               disabled={currentTrip.status === 'cancelled'}
               onPress={() => void startLeave()}
               style={[s.action, { backgroundColor: colors.accent, opacity: currentTrip.status === 'cancelled' ? 0.5 : 1 }]}
             >
-              <Feather name="navigation" size={17} color="#fff" />
-              <Text style={s.actionTextWhite}>{t('leaveNow')}</Text>
+              <Feather name="navigation" size={17} color="#fff" accessibilityHidden />
+              <Text style={[s.actionText, { color: '#fff' }]}>{t('leaveNow')}</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
+              accessibilityState={{ selected: ongoingActive }}
               disabled={currentTrip.status === 'cancelled'}
               onPress={() => void toggleOngoing()}
-              style={[s.action, { backgroundColor: colors.ink, opacity: currentTrip.status === 'cancelled' ? 0.5 : 1 }]}
+              style={[s.action, { backgroundColor: ongoingActive ? colors.ink : colors.soft, opacity: currentTrip.status === 'cancelled' ? 0.5 : 1 }]}
             >
-              <Feather name="clock" size={17} color={colors.bg} />
-              <Text style={[s.actionText, { color: colors.bg }]}>{ongoingActive ? t('countdownStop') : t('departuresIn')}</Text>
+              <Feather name={ongoingActive ? 'square' : 'clock'} size={17} color={ongoingActive ? colors.bg : colors.ink} accessibilityHidden />
+              <Text style={[s.actionText, { color: ongoingActive ? colors.bg : colors.ink }]}>{ongoingActive ? t('countdownStop') : t('departuresIn')}</Text>
+            </Pressable>
+          </View>
+
+          <View style={s.secondaryRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: tracked }}
+              onPress={() => {
+                toggle(id);
+                if (!tracked) Alert.alert(t('tracking'), t('liveNeedsServer'));
+              }}
+              style={[s.action, { backgroundColor: tracked ? colors.ink : colors.soft }]}
+            >
+              <Feather name="bookmark" size={17} color={tracked ? colors.bg : colors.ink} accessibilityHidden />
+              <Text style={[s.actionText, { color: tracked ? colors.bg : colors.ink }]}>{tracked ? t('trackedOn') : t('tracking')}</Text>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: watched }}
+              onPress={() => toggleWatched(id)}
+              style={[s.action, { backgroundColor: watched ? colors.accent : colors.soft }]}
+            >
+              <Feather name="eye" size={17} color={watched ? '#fff' : colors.ink} accessibilityHidden />
+              <Text style={[s.actionText, { color: watched ? '#fff' : colors.ink }]}>{watched ? t('meetingOff') : t('meetTrain')}</Text>
             </Pressable>
           </View>
 
@@ -355,29 +364,29 @@ export default function TripDetail() {
             {(!hasServer() || !feed.available) && <Text style={[s.small, { color: colors.warning }]}>{!hasServer() ? t('liveNeedsServer') : t('liveFeedUnavailable')}</Text>}
           </View>
 
-          <View style={s.actions}>
-            <Pressable accessibilityRole="button" style={[s.action, { backgroundColor: colors.soft }]} onPress={() => void shareStatus()}>
-              <Text style={[s.actionText, { color: colors.ink }]}>{t('shareStatus')}</Text>
+          <View style={s.utilityRow}>
+            <Pressable accessibilityRole="button" style={[s.utility, { backgroundColor: colors.surface }]} onPress={() => void shareStatus()}>
+              <Feather name="share-2" size={16} color={colors.ink} accessibilityHidden />
+              <Text style={[s.utilityT, { color: colors.ink }]}>{t('shareStatus')}</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" style={[s.action, { backgroundColor: colors.soft }]} onPress={() => Alert.alert(t('transportRules'), t('transportRulesText'))}>
-              <Text style={[s.actionText, { color: colors.ink }]}>{t('transportRules')}</Text>
+            <Pressable accessibilityRole="button" style={[s.utility, { backgroundColor: colors.surface }]} onPress={() => Alert.alert(t('transportRules'), t('transportRulesText'))}>
+              <Feather name="file-text" size={16} color={colors.ink} accessibilityHidden />
+              <Text style={[s.utilityT, { color: colors.ink }]}>{t('transportRules')}</Text>
             </Pressable>
           </View>
-          <Pressable accessibilityRole="button" style={[s.calendarButton, { backgroundColor: colors.soft }]} disabled={calendarBusy} onPress={() => void addToCalendar()}>
-            {calendarBusy ? <ActivityIndicator color={colors.ink} /> : <Feather name="calendar" size={18} color={colors.ink} />}
-            <Text style={[s.actionText, { color: colors.ink }]}>{t('addToCalendar')}</Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" onPress={() => void reportDataError()} style={[s.calendarButton, { backgroundColor: colors.soft }]}>
-            <Feather name="mail" size={18} color={colors.ink} />
-            <Text style={[s.actionText, { color: colors.ink }]}>{t('dataError')}</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="link"
-            onPress={() => void Linking.openURL('https://www.srbijavoz.rs').catch(() => Alert.alert(t('news'), t('newsUnavailable')))}
-            style={[s.calendarButton, { backgroundColor: colors.soft }]}
-          >
-            <Feather name="external-link" size={18} color={colors.ink} />
-            <Text style={[s.actionText, { color: colors.ink }]}>{t('newsOpenOfficialSite')}</Text>
+          <View style={s.utilityRow}>
+            <Pressable accessibilityRole="button" style={[s.utility, { backgroundColor: colors.surface }]} disabled={calendarBusy} onPress={() => void addToCalendar()}>
+              {calendarBusy ? <ActivityIndicator size="small" color={colors.ink} /> : <Feather name="calendar" size={16} color={colors.ink} accessibilityHidden />}
+              <Text style={[s.utilityT, { color: colors.ink }]}>{t('addToCalendar')}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" style={[s.utility, { backgroundColor: colors.surface }]} onPress={() => void reportDataError()}>
+              <Feather name="mail" size={16} color={colors.ink} accessibilityHidden />
+              <Text style={[s.utilityT, { color: colors.ink }]}>{t('dataError')}</Text>
+            </Pressable>
+          </View>
+          <Pressable accessibilityRole="link" onPress={() => void Linking.openURL('https://www.srbijavoz.rs').catch(() => Alert.alert(t('news'), t('newsUnavailable')))} style={s.officialLink}>
+            <Feather name="external-link" size={15} color={colors.muted} accessibilityHidden />
+            <Text style={[s.officialLinkT, { color: colors.muted }]}>{t('newsOpenOfficialSite')}</Text>
           </Pressable>
         </ScrollView>
       </SafeAreaView>
@@ -393,26 +402,26 @@ const s = StyleSheet.create({
   meta: { marginTop: 10, gap: 4 },
   metaT: { fontSize: 13, lineHeight: 18, color: c.muted },
   reason: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
-  card: { backgroundColor: c.surface, borderRadius: r.card, padding: 18, marginTop: 18 },
-  stop: { flexDirection: 'row', alignItems: 'flex-start', minHeight: 52 },
-  t: { width: 64, fontSize: 13, fontWeight: '700', color: c.ink, lineHeight: 17 },
-  sourceTiny: { fontSize: 8, lineHeight: 10, marginTop: 1 },
-  rail: { width: 20, alignItems: 'center', alignSelf: 'stretch' },
-  dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: c.ink, marginTop: 4 },
+  card: { backgroundColor: c.surface, borderRadius: r.card, paddingHorizontal: 18, paddingVertical: 14, marginTop: 18 },
+  stop: { flexDirection: 'row', alignItems: 'flex-start', minHeight: 48, paddingVertical: 5 },
+  t: { width: 54, fontSize: 14, fontWeight: '700', color: c.ink, lineHeight: 20 },
+  rail: { width: 18, alignItems: 'center', alignSelf: 'stretch' },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: c.ink, marginTop: 6 },
   seg: { flex: 1, width: 2, backgroundColor: c.divider },
-  n: { flex: 1, fontSize: 13, color: c.ink, marginLeft: 8, lineHeight: 18 },
-  buttonRow: { flexDirection: 'row', gap: 10, marginTop: 10 },
-  btn: { flex: 1, marginTop: 10, minHeight: 54, borderRadius: r.field, backgroundColor: c.accent, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
-  btnT: { fontSize: 13, fontWeight: '700', textAlign: 'center' },
-  action: { flex: 1, minHeight: 48, borderRadius: 14, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
-  actionText: { fontWeight: '600', textAlign: 'center' },
-  actionTextWhite: { color: '#fff', fontWeight: '700', textAlign: 'center' },
+  n: { flex: 1, fontSize: 14, color: c.ink, marginLeft: 8, lineHeight: 20 },
+  primaryRow: { flexDirection: 'row', gap: 8, marginTop: 14 },
+  secondaryRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  action: { flex: 1, minHeight: 50, borderRadius: 14, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
+  actionText: { fontSize: 14, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
   transferBox: { borderWidth: 1, borderRadius: 18, padding: 14, marginTop: 12, gap: 8 },
   section: { fontSize: 16, fontWeight: '700' },
   altText: { fontSize: 14, fontWeight: '600' },
   small: { fontSize: 11, lineHeight: 16 },
   infoBox: { borderRadius: 16, padding: 16, marginTop: 14, gap: 7 },
   reliability: { fontSize: 15, fontWeight: '700', lineHeight: 20 },
-  actions: { flexDirection: 'row', gap: 10, marginTop: 10 },
-  calendarButton: { minHeight: 48, borderRadius: 14, marginTop: 10, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' },
+  utilityRow: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  utility: { flex: 1, minHeight: 48, borderRadius: 14, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
+  utilityT: { fontSize: 13, fontWeight: '600', textAlign: 'center', flexShrink: 1 },
+  officialLink: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 14 },
+  officialLinkT: { fontSize: 13, fontWeight: '600' },
 });

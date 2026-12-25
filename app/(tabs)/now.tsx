@@ -210,6 +210,9 @@ export default function NowDepartures() {
               <>
                 <Text style={[s.heroRoute, { color: colors.bg, fontSize: fontSize(18, settings.largeText) }]}>{heroTitle}</Text>
                 {heroSubtitle ? <Text style={[s.heroSub, { color: colors.bg }]}>{heroSubtitle}</Text> : null}
+                <View style={[s.heroBadge, { backgroundColor: colors.surface }]}>
+                  <StatusBadge trip={heroTrip} />
+                </View>
                 <View style={s.heroBody}>
                   <View style={{ flex: 1 }}>
                     <Text style={[s.heroLabel, { color: colors.bg }]}>{t('departuresIn')}</Text>
@@ -229,9 +232,6 @@ export default function NowDepartures() {
                     </Text>
                   </View>
                   <View style={s.heroSide}>
-                    <View style={[s.heroBadge, { backgroundColor: colors.surface }]}>
-                      <StatusBadge trip={heroTrip} />
-                    </View>
                     <Text style={[s.heroMeta, { color: colors.bg }]}>{fmt(heroLeave.effectiveDepart)}</Text>
                     <Text style={[s.heroMeta, { color: colors.bg }]}>{heroTrip.platform ? t('platform', { number: heroTrip.platform }) : '—'}</Text>
                     <Text style={[s.heroMeta, { color: colors.bg }]}>
@@ -344,7 +344,7 @@ const s = StyleSheet.create({
   heroUnit: { fontSize: 16, fontWeight: '600', paddingBottom: 10 },
   heroLeave: { fontWeight: '700', marginTop: -2 },
   heroSide: { alignItems: 'flex-end', gap: 4, paddingTop: 16 },
-  heroBadge: { borderRadius: 10, paddingHorizontal: 10, paddingVertical: 4, marginBottom: 2 },
+  heroBadge: { alignSelf: 'flex-start', borderRadius: 10, paddingHorizontal: 10, paddingVertical: 5 },
   heroMeta: { fontSize: 13, fontWeight: '600' },
   heroReason: { fontSize: 12, lineHeight: 17, opacity: 0.9 },
   heroActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 2 },
@@ -367,17 +367,16 @@ const s = StyleSheet.create({
   empty: { textAlign: 'center', marginTop: 24 },
   tripWrap: { gap: 0 },
   tripActionRow: {
-    borderBottomLeftRadius: 16,
-    borderBottomRightRadius: 16,
-    marginTop: -8,
-    paddingTop: 12,
-    paddingBottom: 12,
-    paddingHorizontal: 16,
+    borderRadius: 16,
+    marginTop: 6,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
   },
-  countdown: { fontWeight: '700' },
+  countdown: { fontWeight: '700', flexShrink: 1 },
   remind: { minHeight: 42, borderRadius: 12, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 7 },
   remindText: { fontSize: 13, fontWeight: '700' },
   refresh: { minHeight: 44, borderRadius: 13, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },

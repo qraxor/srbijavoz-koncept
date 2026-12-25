@@ -19,7 +19,7 @@ import {
   stationById,
   stationName,
 } from '../../src/data';
-import { InfoButton, InfoSheet, OfflineBanner, StationField, StatusBadge, type InfoRow } from '../../src/ui';
+import { InfoButton, InfoSheet, OfflineBanner, SegmentedControl, StationField, StatusBadge, type InfoRow } from '../../src/ui';
 import { useQuery } from '@tanstack/react-query';
 import { hasServer, trainApi } from '../../src/api';
 import { useTranslation } from 'react-i18next';
@@ -28,6 +28,8 @@ import { applyLive } from '../../src/live';
 import { locateNearestStation } from '../../src/station-location';
 import { ScreenMotion } from '../../src/motion';
 import { routeColor, routeForTrip } from '../../src/routes';
+
+const RowSeparator = () => <View style={s.sep} />;
 
 export default function Schedule() {
   const router = useRouter();
@@ -124,28 +126,20 @@ export default function Schedule() {
             </Pressable>
           ))}
         </ScrollView>
-        <View style={s.modes}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected: !arrivals }}
-            onPress={() => setSchedule({ arrivals: false })}
-            style={[s.mode, { backgroundColor: arrivals ? colors.soft : colors.ink }]}
-          >
-            <Text style={[s.modeText, { color: arrivals ? colors.ink : colors.bg }]}>{t('departures')}</Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityState={{ selected: arrivals }}
-            onPress={() => setSchedule({ arrivals: true })}
-            style={[s.mode, { backgroundColor: arrivals ? colors.ink : colors.soft }]}
-          >
-            <Text style={[s.modeText, { color: arrivals ? colors.bg : colors.ink }]}>{t('arrivals')}</Text>
-          </Pressable>
-        </View>
+        <SegmentedControl
+          options={[
+            { id: 'departures', label: t('departures') },
+            { id: 'arrivals', label: t('arrivals') },
+          ]}
+          value={arrivals ? 'arrivals' : 'departures'}
+          onChange={(mode) => setSchedule({ arrivals: mode === 'arrivals' })}
+          style={s.modes}
+        />
         <FlashList
           data={list}
           keyExtractor={(t) => t.id}
-          contentContainerStyle={{ padding: 24, gap: 8 }}
+          contentContainerStyle={{ padding: 24, paddingBottom: 40 }}
+          ItemSeparatorComponent={RowSeparator}
           ListEmptyComponent={
             isPublishedBgStation(st) && !timetableValid ? null : (
               <Text style={[s.empty, { color: colors.muted }]}>{isBgVozStation(st) && !isPublishedBgStation(st) ? t('bgBranchScheduleUnavailable') : t('noDepartures')}</Text>
@@ -168,22 +162,24 @@ export default function Schedule() {
                   },
                 ]}
               >
-                <View style={{ width: 72 }}>
-                  <Text style={[s.time, { color: colors.ink, fontSize: fontSize(20, largeText) }]}>{fmt(arrivals ? item.arrive : item.depart)}</Text>
-                  <Text style={[s.source, { color: colors.muted }]}>{item.source === 'feed' ? t('sourceFeed', { time: item.sourceTime ?? '' }) : t('sourceSchedule')}</Text>
-                </View>
-                <View style={{ flex: 1 }}>
+                <Text numberOfLines={1} style={[s.time, { color: colors.ink, fontSize: fontSize(22, largeText) }]}>
+                  {fmt(arrivals ? item.arrive : item.depart)}
+                </Text>
+                <View style={{ flex: 1, gap: 1 }}>
                   <View style={s.destRow}>
                     {routeTint ? <View style={[s.routeDot, { backgroundColor: routeTint }]} /> : null}
-                    <Text style={[s.dest, { color: colors.ink }]}>{arrivals ? item.from.name : item.to.name}</Text>
+                    <Text style={[s.dest, { color: colors.ink, fontSize: fontSize(16, largeText) }]}>{arrivals ? item.from.name : item.to.name}</Text>
                   </View>
-                  <Text style={[s.sub, { color: colors.muted }]}>
-                    {item.type} {item.number}
-                    {item.platform ? ` · ${t('platform', { number: item.platform })}` : ''}
-                  </Text>
+                  <View style={s.metaRow}>
+                    <Text style={[s.sub, { color: colors.muted, fontSize: fontSize(12, largeText) }]}>
+                      {item.type} {item.number}
+                      {item.platform ? ` · ${t('platform', { number: item.platform })}` : ''}
+                    </Text>
+                    <StatusBadge trip={item} />
+                  </View>
+                  {item.source === 'feed' ? <Text style={[s.live, { color: colors.success }]}>{t('sourceFeed', { time: item.sourceTime ?? '' })}</Text> : null}
                   {item.live?.reason ? <Text style={[s.sub, { color: item.status === 'cancelled' ? colors.accent : colors.muted }]}>{item.live.reason}</Text> : null}
                 </View>
-                <StatusBadge trip={item} />
               </Pressable>
             );
           }}
@@ -201,15 +197,15 @@ const s = StyleSheet.create({
   chips: { paddingHorizontal: 24, gap: 8 },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 36, borderRadius: r.pill, paddingHorizontal: 14 },
   chipT: { fontSize: 13, fontWeight: '600' },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 14, backgroundColor: c.surface, borderRadius: 16, padding: 14, minHeight: 64 },
-  time: { fontSize: 20, fontWeight: '700', color: c.ink, width: 72 },
-  source: { fontSize: 9, lineHeight: 12 },
+  sep: { height: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: c.surface, borderRadius: 18, paddingVertical: 13, paddingHorizontal: 16, minHeight: 68 },
+  time: { fontSize: 22, fontWeight: '700', color: c.ink, fontFamily: 'Unbounded_700Bold', flexShrink: 0 },
+  live: { fontSize: 11, fontWeight: '600' },
   destRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   routeDot: { width: 8, height: 8, borderRadius: 4 },
-  dest: { fontSize: 16, fontWeight: '600', color: c.ink },
+  dest: { fontSize: 16, fontWeight: '600', color: c.ink, flexShrink: 1 },
+  metaRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8, rowGap: 2, marginTop: 2 },
   sub: { fontSize: 12, color: c.muted },
   empty: { color: c.muted, textAlign: 'center', marginTop: 32 },
-  modes: { flexDirection: 'row', gap: 8, marginHorizontal: 24, marginTop: 12 },
-  mode: { flex: 1, backgroundColor: c.soft, borderRadius: 14, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
-  modeText: { color: c.ink, fontWeight: '600' },
+  modes: { marginHorizontal: 24, marginTop: 12 },
 });

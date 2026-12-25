@@ -80,7 +80,7 @@ export default function Home() {
                 setFrom(to);
                 setTo(from);
               }}
-              style={s.swap}
+              style={[s.swap, { backgroundColor: colors.soft }]}
             >
               <Feather name="repeat" size={20} color={colors.ink} />
             </Pressable>
@@ -91,17 +91,24 @@ export default function Home() {
                   accessibilityRole="button"
                   accessibilityState={{ selected: day === d }}
                   onPress={() => setDay(d)}
-                  style={[s.chip, { backgroundColor: colors.bg }, day === d && { backgroundColor: colors.ink }]}
+                  style={[s.chip, { backgroundColor: colors.soft }, day === d && { backgroundColor: colors.ink }]}
                 >
-                  <Text style={[s.chipT, { color: colors.ink }, day === d && { color: colors.bg }]}>{dayInfo(d, i18n.language).label}</Text>
+                  <Text style={[s.chipT, { color: day === d ? colors.bg : colors.ink }]}>{dayInfo(d, i18n.language).label}</Text>
                 </Pressable>
               ))}
               <Pressable accessibilityRole="button" onPress={() => setDateOpen(true)} style={[s.chip, { backgroundColor: colors.soft }]}>
                 <Text style={[s.chipT, { color: colors.ink }]}>{day > 2 ? dayInfo(day, i18n.language).label : t('otherDate')}</Text>
               </Pressable>
             </View>
-            {same && <Text style={s.err}>{t('sameStations')}</Text>}
-            <Pressable accessibilityRole="button" accessibilityState={{ disabled: same }} disabled={same} onPress={() => go(from, to)} style={[s.btn, same && { opacity: 0.4 }]}>
+            {same && <Text style={[s.err, { color: colors.accent }]}>{t('sameStations')}</Text>}
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: same }}
+              disabled={same}
+              onPress={() => go(from, to)}
+              style={[s.btn, { backgroundColor: colors.accent, opacity: same ? 0.4 : 1 }]}
+            >
+              <Feather name="search" size={19} color="#fff" accessibilityHidden />
               <Text style={s.btnT}>{t('find')}</Text>
             </Pressable>
           </View>
@@ -121,7 +128,10 @@ export default function Home() {
                   onLongPress={() => setQuick(kind, { from, to })}
                   style={[s.quickChip, { backgroundColor: colors.soft }]}
                 >
-                  <Text style={[s.quickTitle, { color: colors.ink }]}>{title}</Text>
+                  <View style={s.quickHead}>
+                    <Feather name={kind === 'home' ? 'home' : 'briefcase'} size={14} color={colors.ink} accessibilityHidden />
+                    <Text style={[s.quickTitle, { color: colors.ink }]}>{title}</Text>
+                  </View>
                   <Text style={[s.quickRoute, { color: colors.muted }]}>{saved ? routeText : `${t('setQuickRoute')} +`}</Text>
                 </Pressable>
               );
@@ -219,16 +229,17 @@ const s = StyleSheet.create({
   h1: { fontSize: 38, lineHeight: 42, fontWeight: '700', color: c.ink, marginTop: 28, letterSpacing: -0.5, fontFamily: 'Unbounded_700Bold' },
   card: { backgroundColor: c.surface, borderRadius: 24, padding: 16, marginTop: 22, elevation: 4, shadowColor: c.ink, shadowOpacity: 0.1, shadowRadius: 16, shadowOffset: { width: 0, height: 8 } },
   div: { height: 1, backgroundColor: c.divider },
-  swap: { position: 'absolute', right: 16, top: 54, width: 44, height: 44, borderRadius: 22, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' },
+  swap: { position: 'absolute', right: 16, top: 54, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   days: { flexDirection: 'row', gap: 8, marginTop: 12, flexWrap: 'wrap' },
-  chip: { height: 40, paddingHorizontal: 14, borderRadius: r.pill, backgroundColor: c.bg, justifyContent: 'center' },
-  chipT: { fontSize: 14, fontWeight: '500', color: c.ink },
-  err: { color: c.accent, fontSize: 13, marginTop: 10 },
-  btn: { marginTop: 14, height: 56, borderRadius: r.field, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },
+  chip: { height: 40, paddingHorizontal: 14, borderRadius: r.pill, justifyContent: 'center' },
+  chipT: { fontSize: 14, fontWeight: '500' },
+  err: { fontSize: 13, marginTop: 10 },
+  btn: { marginTop: 14, height: 56, borderRadius: r.field, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8 },
   btnT: { color: '#fff', fontSize: 17, fontWeight: '600' },
   cap: { fontSize: 13, fontWeight: '600', color: c.muted, marginTop: 24, marginBottom: 10 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   quickChip: { minHeight: 58, minWidth: 140, borderRadius: 16, paddingHorizontal: 14, paddingVertical: 9, justifyContent: 'center' },
+  quickHead: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   quickTitle: { fontSize: 13, fontWeight: '700' },
   quickRoute: { fontSize: 11, marginTop: 2 },
   rc: { height: 40, paddingHorizontal: 14, borderRadius: r.pill, backgroundColor: c.soft, justifyContent: 'center' },

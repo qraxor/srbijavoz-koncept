@@ -110,6 +110,12 @@ const translations = {
     bgVozRoutes: 'BG:VOZ relacije',
     bgBranchScheduleUnavailable: 'Za ovu gradsku granu još nije unet zvanični red vožnje; vremena ne prikazujemo.',
     bgVozSourceNote: 'Red 2026/2027 je preuzet iz zvaničnog PDF-a Srbija Voza (važi 13.12.2026–11.12.2027). Ograničenja po vozovima su sačuvana; proverite izvor pre puta.',
+    tabSearch: 'Pretraga',
+    tabNow: 'Polazim',
+    tabSchedule: 'Vozovi',
+    tabNews: 'Vesti',
+    tabTracked: 'Praćeni',
+    tabSettings: 'Više',
   },
   'sr-Cyrl': {
     search: 'Претрага',
@@ -218,6 +224,12 @@ const translations = {
     bgVozRoutes: 'BG:VOZ линије',
     bgBranchScheduleUnavailable: 'За овај градски крак још није унет званични ред вожње; времена не приказујемо.',
     bgVozSourceNote: 'Ред 2026/2027 је преузет из званичног PDF-а Србија Воза (важи 13.12.2026–11.12.2027). Ограничења по возовима су сачувана; проверите извор пре пута.',
+    tabSearch: 'Тражи',
+    tabNow: 'Полазим',
+    tabSchedule: 'Возови',
+    tabNews: 'Вести',
+    tabTracked: 'Праћени',
+    tabSettings: 'Више',
   },
   en: {
     search: 'Search',
@@ -327,6 +339,12 @@ const translations = {
     bgBranchScheduleUnavailable: 'The official timetable for this city branch has not been added, so departure times are hidden.',
     bgVozSourceNote:
       'The 2026/2027 timetable is extracted from Srbija Voz’s official PDF (valid 13 Dec 2026–11 Dec 2027). Per-train restrictions are preserved; check the official source before travel.',
+    tabSearch: 'Search',
+    tabNow: 'Leaving',
+    tabSchedule: 'Trains',
+    tabNews: 'News',
+    tabTracked: 'Tracked',
+    tabSettings: 'More',
   },
   ru: {
     search: 'Поиск',
@@ -436,6 +454,12 @@ const translations = {
     bgBranchScheduleUnavailable: 'Для этой городской ветки ещё не добавлено официальное расписание, поэтому время отправления не показываем.',
     bgVozSourceNote:
       'Расписание 2026/2027 извлечено из официального PDF Srbija Voz (действует 13.12.2026–11.12.2027). Ограничения по поездам сохранены; перед поездкой проверьте официальный источник.',
+    tabSearch: 'Поиск',
+    tabNow: 'Выхожу',
+    tabSchedule: 'График',
+    tabNews: 'Новости',
+    tabTracked: 'Отслеж.',
+    tabSettings: 'Ещё',
   },
 };
 
