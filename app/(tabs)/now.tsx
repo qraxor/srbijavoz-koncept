@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../../src/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -324,7 +325,7 @@ export default function NowDepartures() {
 const s = StyleSheet.create({
   container: { padding: 24, paddingBottom: 36, gap: 12 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  h1: { flex: 1, fontSize: 32, fontWeight: '700', fontFamily: 'SpaceGrotesk_700Bold' },
+  h1: { flex: 1, fontSize: 32, fontWeight: '700', fontFamily: 'Unbounded_700Bold' },
   intro: { fontSize: 14, marginTop: -8 },
   hero: { borderRadius: r.card, padding: 18, gap: 10 },
   heroHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
@@ -334,12 +335,12 @@ const s = StyleSheet.create({
   routeChips: { gap: 8, paddingVertical: 2, paddingRight: 4 },
   routeChip: { minHeight: 34, borderRadius: 17, borderWidth: 1, paddingHorizontal: 12, alignItems: 'center', justifyContent: 'center' },
   routeChipT: { fontSize: 13, fontWeight: '600' },
-  heroRoute: { fontWeight: '700', fontFamily: 'SpaceGrotesk_700Bold' },
+  heroRoute: { fontWeight: '700', fontFamily: 'Unbounded_700Bold' },
   heroSub: { fontSize: 12, opacity: 0.85, marginTop: -4 },
   heroBody: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
   heroLabel: { fontSize: 13, opacity: 0.85 },
   heroCountRow: { flexDirection: 'row', alignItems: 'flex-end', gap: 6 },
-  heroCount: { fontWeight: '700', fontFamily: 'SpaceGrotesk_700Bold' },
+  heroCount: { fontWeight: '700', fontFamily: 'Unbounded_700Bold' },
   heroUnit: { fontSize: 16, fontWeight: '600', paddingBottom: 10 },
   heroLeave: { fontWeight: '700', marginTop: -2 },
   heroSide: { alignItems: 'flex-end', gap: 4, paddingTop: 16 },

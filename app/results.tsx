@@ -1,5 +1,6 @@
 import React, { useCallback, useMemo, useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../src/typography';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -31,8 +32,6 @@ import { useNow } from '../src/useNow';
 import { ScreenMotion } from '../src/motion';
 import { applyLive } from '../src/live';
 
-// const fmtTime = (minutes: number): string => `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-
 export default function Results() {
   const router = useRouter();
   const p = useLocalSearchParams<{ from: string; to: string; day?: string }>();
@@ -49,7 +48,6 @@ export default function Results() {
   const { now } = useNow();
   const openTrip = useCallback((trip: { id: string }) => router.push(`/trip/${trip.id}`), [router]);
   const selectedDate = serviceDateKey(d, now);
-  const nowMin = d === 0 ? now.getHours() * 60 + now.getMinutes() : 0;
   const usesPublishedTimetable = isPublishedBgStation(p.from) && isPublishedBgStation(p.to) && p.from !== p.to;
   const usesBgVozNetwork = bgVozNetworkPath(p.from, p.to) !== undefined;
   const timetableValid = usesPublishedTimetable && isPublishedBgTimetableValid(d, now);
@@ -63,8 +61,6 @@ export default function Results() {
   }, [loaded]);
   const effectiveTypes = useMemo(() => types.filter((type) => availableTypes.includes(type)), [types, availableTypes]);
   const trips = useMemo(() => filterTrips(enriched, { types: effectiveTypes, statuses, sort }), [enriched, sort, effectiveTypes, statuses]);
-  const hasViableDirectTrip = enriched.some((trip) => trip.status !== 'cancelled');
-  const transferOptions = useMemo(() => (timetableValid && !hasViableDirectTrip ? [] : []), [timetableValid, hasViableDirectTrip, p.from, p.to, d, nowMin, selectedDate]);
   const timetableNote = usesPublishedTimetable
     ? timetableValid
       ? t(timetableInfo.previous ? 'previousScheduleNote' : 'publishedScheduleNote')
@@ -142,9 +138,7 @@ export default function Results() {
                 <Text style={[s.note, { color: colors.accent }]}>{t('retry')}</Text>
               </Pressable>
             ) : (
-              <Text style={[s.note, { color: colors.muted }]}>
-                {usesPublishedTimetable ? (transferOptions.length ? t('connectionsShown') : t('noTrains')) : usesBgVozNetwork ? t('bgBranchScheduleUnavailable') : t('scheduleNotLoaded')}
-              </Text>
+              <Text style={[s.note, { color: colors.muted }]}>{usesPublishedTimetable ? t('noTrains') : usesBgVozNetwork ? t('bgBranchScheduleUnavailable') : t('scheduleNotLoaded')}</Text>
             )
           }
           renderItem={({ item }) => <TripCard trip={item} onPress={openTrip} />}
@@ -217,29 +211,21 @@ export default function Results() {
 const s = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 16, paddingTop: 8 },
   back: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
-  title: { fontSize: 18, fontWeight: '700', color: c.ink, fontFamily: 'SpaceGrotesk_700Bold' },
+  title: { fontSize: 18, fontWeight: '700', color: c.ink, fontFamily: 'Unbounded_700Bold' },
   sub: { fontSize: 13, color: c.muted },
   stripScroll: { flexGrow: 0, flexShrink: 0 },
   strip: { flexDirection: 'row', gap: 6, paddingHorizontal: 24, paddingTop: 20 },
   day: { width: 60, height: 72, borderRadius: 16, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
   dow: { fontSize: 12, color: c.muted },
-  dom: { fontSize: 22, fontWeight: '700', color: c.ink, fontFamily: 'SpaceGrotesk_700Bold' },
+  dom: { fontSize: 22, fontWeight: '700', color: c.ink, fontFamily: 'Unbounded_700Bold' },
   sort: { flexDirection: 'row', justifyContent: 'space-around', paddingTop: 12 },
   sortText: { color: c.ink, fontSize: 14, padding: 8 },
   note: { color: c.muted, textAlign: 'center', padding: 12, fontSize: 12 },
   offline: { color: c.warning, textAlign: 'center', paddingVertical: 6, fontSize: 13, fontWeight: '600' },
-  replacement: { borderWidth: 1, borderRadius: 18, padding: 14, gap: 8 },
-  replacementTitle: { fontSize: 15, fontWeight: '700' },
-  altText: { fontSize: 14, fontWeight: '600' },
-  altLink: { minHeight: 44, borderRadius: 12, paddingHorizontal: 12, justifyContent: 'center' },
-  transfer: { borderWidth: 1, borderRadius: 18, padding: 14, gap: 7 },
-  transferLeg: { flexDirection: 'row', alignItems: 'center', gap: 7 },
-  routeDot: { width: 8, height: 8, borderRadius: 4 },
-  transferSlack: { fontSize: 12, fontWeight: '700' },
   sheetBackdrop: { flex: 1, justifyContent: 'flex-end', backgroundColor: '#00000066' },
   sheet: { borderTopLeftRadius: 24, borderTopRightRadius: 24, padding: 24 },
   sheetHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  sheetTitle: { fontSize: 22, fontWeight: '700' },
+  sheetTitle: { fontSize: 22, fontWeight: '700', fontFamily: 'Unbounded_700Bold' },
   close: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   filterLabel: { marginTop: 10, marginBottom: 4, fontSize: 13, fontWeight: '600' },
   filterRow: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

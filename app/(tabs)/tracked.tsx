@@ -1,5 +1,6 @@
 import React, { useCallback, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from '../../src/typography';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
@@ -65,7 +66,7 @@ export default function Tracked() {
 
 const s = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 24, paddingTop: 16 },
-  h1: { fontSize: 32, fontWeight: '700', color: c.ink },
+  h1: { fontSize: 32, fontWeight: '700', color: c.ink, fontFamily: 'Unbounded_700Bold' },
   empty: { color: c.muted, textAlign: 'center', marginTop: 32, fontSize: 15 },
   note: { color: c.muted, fontSize: 12, textAlign: 'center', marginTop: 24 },
   button: { marginTop: 16, minHeight: 48, borderRadius: 14, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },

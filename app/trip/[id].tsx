@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
+import { Text } from '../../src/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
@@ -11,7 +12,6 @@ import {
   fmt,
   getCurrentPublishedTimetableInfo,
   getPublishedTimetableInfo,
-  groundMinutesBetween,
   isPublishedBgStation,
   isPublishedBgTimetableValid,
   serviceDateKey,
@@ -28,7 +28,7 @@ import { useTranslation } from 'react-i18next';
 import * as Calendar from 'expo-calendar';
 import * as CalendarLegacy from 'expo-calendar/legacy';
 import { ScreenMotion } from '../../src/motion';
-import { applyLive, buildAlternative, checkTransfer, computeReliability, countdownMin, feedDate, sourceMark, type EnrichedTrip } from '../../src/live';
+import { applyLive, checkTransfer, computeReliability, countdownMin, feedDate, sourceMark, type EnrichedTrip } from '../../src/live';
 import { dismissOngoingCountdown, ensureNotificationPermission, notifyChange, scheduleLeaveNow, showOngoingCountdown } from '../../src/notify';
 
 export default function TripDetail() {
@@ -78,28 +78,8 @@ export default function TripDetail() {
   const localReliability = currentTrip && hourBucket !== undefined ? computeReliability(reliabilityHistory, currentTrip.number, hourBucket) : null;
   const reliability = serverReliability ?? localReliability;
 
-  const { data: routeTrips = [] } = useQuery({
-    queryKey: ['search', currentTrip?.from.id, currentTrip?.to.id, serviceDateKey(currentTrip?.dayOffset ?? 0), TIMETABLE_VERSION],
-    queryFn: () => (currentTrip ? trainApi.search(currentTrip.from.id, currentTrip.to.id, currentTrip.dayOffset) : Promise.resolve([])),
-    enabled: Boolean(currentTrip?.status === 'cancelled'),
-  });
-  const alternative =
-    currentTrip?.status === 'cancelled'
-      ? buildAlternative(applyLive(routeTrips, feed.updates), currentTrip, groundMinutesBetween(currentTrip.from.id, currentTrip.to.id), currentTrip.dayOffset === 0 ? nowMin : 0)
-      : null;
   const secondTrip = useMemo(() => (secondBaseTrip ? applyLive([secondBaseTrip], feed.updates)[0] : undefined), [secondBaseTrip, feed.updates]);
   const transferCheck = currentTrip && secondTrip ? checkTransfer(currentTrip.arrive, currentTrip.delay, secondTrip.depart + secondTrip.delay, settings.minTransferMin) : null;
-  const { data: connectionOptions = [] } = useQuery({
-    queryKey: ['search', secondTrip?.from.id, secondTrip?.to.id, serviceDateKey(secondTrip?.dayOffset ?? 0), TIMETABLE_VERSION],
-    queryFn: () => (secondTrip ? trainApi.search(secondTrip.from.id, secondTrip.to.id, secondTrip.dayOffset) : Promise.resolve([])),
-    enabled: Boolean(transferCheck?.atRisk && secondTrip),
-  });
-  const connectionReplacement =
-    transferCheck?.atRisk && secondTrip
-      ? applyLive(connectionOptions, feed.updates)
-          .filter((trip) => trip.status !== 'cancelled' && trip.depart >= currentTrip!.arrive + currentTrip!.delay + settings.minTransferMin && trip.number !== secondTrip.number)
-          .sort((a, b) => a.depart - b.depart)[0]
-      : undefined;
 
   useEffect(() => {
     if (!transferCheck?.atRisk || !currentTrip || !secondTrip || !settings.notifications) return;
@@ -107,17 +87,16 @@ export default function TripDetail() {
     const signature = `risk:${Math.round(transferCheck.slackMin / 5)}`;
     const previous = useTracked.getState().lastNotified[key];
     if (previous === signature) return;
-    const nextText = connectionReplacement ? ` · ${t('transferNext')}: ${connectionReplacement.number} ${fmt(connectionReplacement.depart)}` : '';
     void notifyChange({
       title: t('transferAtRisk'),
-      body: `${currentTrip.number} · ${t('delayed', { minutes: currentTrip.delay })} · ${t('transferNext')}: ${transferCheck.slackMin} min${nextText}`,
+      body: `${currentTrip.number} · ${t('delayed', { minutes: currentTrip.delay })} · ${t('transferNext')}: ${transferCheck.slackMin} min`,
       quiet: settings.quietHours,
       isCancellation: false,
       isMyRoute: false,
       departsWithinHour: true,
     });
     useTracked.getState().setLastNotified(key, signature);
-  }, [transferCheck?.atRisk, transferCheck?.slackMin, currentTrip?.id, currentTrip?.delay, secondTrip?.id, connectionReplacement?.id, settings.notifications, settings.quietHours, t]);
+  }, [transferCheck?.atRisk, transferCheck?.slackMin, currentTrip?.id, currentTrip?.delay, secondTrip?.id, settings.notifications, settings.quietHours, t]);
 
   useEffect(() => {
     if (!leaveActive || !currentTrip || !settings.notifications) return;
@@ -260,7 +239,6 @@ export default function TripDetail() {
   };
 
   const scheduledSource = sourceMark(currentTrip);
-  const replacementOrder = alternative?.ground.groundFirst ? 'ground-first' : 'train-first';
   const infoRows: InfoRow[] = [
     { text: currentTrip.publishedSchedule ? t(selectedTimetableInfo.previous ? 'previousScheduleNote' : 'publishedScheduleNote') : t('illustrative'), tone: 'muted' },
     ...(currentTrip.officialNote ? [{ text: t('officialLimitedService'), tone: 'warning' as const }] : []),
@@ -298,8 +276,8 @@ export default function TripDetail() {
           <View style={[s.card, { backgroundColor: colors.surface, borderLeftWidth: currentTrip.status === 'cancelled' ? 4 : 0, borderLeftColor: colors.accent }]}>
             {currentTrip.stops.map((stop, index) => (
               <View key={`${stop.station.id}-${index}`} style={s.stop}>
-                <View style={{ width: 72 }}>
-                  <Text style={[s.t, { color: colors.ink, fontSize: fontSize(16, largeText) }]}>{fmt(stop.time + currentTrip.delay)}</Text>
+                <View style={{ width: 64 }}>
+                  <Text style={[s.t, { color: colors.ink, fontSize: fontSize(13, largeText) }]}>{fmt(stop.time + currentTrip.delay)}</Text>
                   <Text style={[s.sourceTiny, { color: colors.muted }]}>{scheduledSource}</Text>
                 </View>
                 <View style={s.rail}>
@@ -307,30 +285,12 @@ export default function TripDetail() {
                   {index < currentTrip.stops.length - 1 && <View style={[s.seg, { backgroundColor: colors.divider }]} />}
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={[s.n, { color: colors.ink, fontSize: fontSize(16, largeText) }]}>{stationName(stop.station, i18n.language)}</Text>
-                  {stationClosedNow(stop.station) && <Text style={{ color: colors.warning, fontSize: 12 }}>{t('stationClosed')}</Text>}
+                  <Text style={[s.n, { color: colors.ink, fontSize: fontSize(13, largeText) }]}>{stationName(stop.station, i18n.language)}</Text>
+                  {stationClosedNow(stop.station) && <Text style={{ color: colors.warning, fontSize: 11 }}>{t('stationClosed')}</Text>}
                 </View>
               </View>
             ))}
           </View>
-
-          {currentTrip.status === 'cancelled' && alternative && (
-            <View style={[s.alternative, { backgroundColor: colors.surface, borderColor: colors.divider }]}>
-              <Text style={[s.section, { color: colors.accent }]}>{t('replacementTitle')}</Text>
-              {replacementOrder === 'ground-first' && <Text style={[s.altText, { color: colors.ink }]}>{t('groundAlternative', { minutes: alternative.ground.minutes })}</Text>}
-              {alternative.nextTrain ? (
-                <Pressable accessibilityRole="button" onPress={() => router.push(`/trip/${alternative.nextTrain?.id}`)} style={[s.altButton, { backgroundColor: colors.soft }]}>
-                  <Text style={[s.altText, { color: colors.ink }]}>
-                    {t('nextTrain')} · {alternative.nextTrain.number} · {fmt(alternative.nextTrain.depart)}
-                  </Text>
-                </Pressable>
-              ) : (
-                <Text style={[s.altText, { color: colors.muted }]}>{t('noReplacement')}</Text>
-              )}
-              {replacementOrder === 'train-first' && <Text style={[s.altText, { color: colors.ink }]}>{t('groundAlternative', { minutes: alternative.ground.minutes })}</Text>}
-              <Text style={[s.small, { color: colors.muted }]}>{t('groundEstimateNote')}</Text>
-            </View>
-          )}
 
           {secondTrip && transferCheck && (
             <View style={[s.transferBox, { backgroundColor: colors.surface, borderColor: transferCheck.atRisk ? colors.accent : colors.divider }]}>
@@ -338,16 +298,6 @@ export default function TripDetail() {
               <Text style={[s.altText, { color: colors.ink }]}>
                 {currentTrip.number} → {secondTrip.number} · {t('transferNext')}: {transferCheck.slackMin} min
               </Text>
-              {transferCheck.atRisk &&
-                (connectionReplacement ? (
-                  <Pressable accessibilityRole="button" onPress={() => router.push(`/trip/${connectionReplacement.id}`)} style={[s.altButton, { backgroundColor: colors.soft }]}>
-                    <Text style={[s.altText, { color: colors.ink }]}>
-                      {t('nextTrain')} · {connectionReplacement.number} · {fmt(connectionReplacement.depart)}
-                    </Text>
-                  </Pressable>
-                ) : (
-                  <Text style={[s.small, { color: colors.muted }]}>{t('noReplacement')}</Text>
-                ))}
             </View>
           )}
 
@@ -439,29 +389,27 @@ const s = StyleSheet.create({
   headRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   back: { width: 44, height: 44, borderRadius: 22, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
   cap: { fontSize: 13, color: c.muted, marginTop: 20 },
-  h1: { fontSize: 30, lineHeight: 35, fontWeight: '700', color: c.ink, marginTop: 4 },
+  h1: { fontSize: 30, lineHeight: 35, fontWeight: '700', color: c.ink, marginTop: 4, fontFamily: 'Unbounded_700Bold' },
   meta: { marginTop: 10, gap: 4 },
   metaT: { fontSize: 13, lineHeight: 18, color: c.muted },
   reason: { fontSize: 13, lineHeight: 18, fontWeight: '600' },
   card: { backgroundColor: c.surface, borderRadius: r.card, padding: 18, marginTop: 18 },
-  stop: { flexDirection: 'row', alignItems: 'flex-start', minHeight: 62 },
-  t: { width: 72, fontSize: 16, fontWeight: '700', color: c.ink },
+  stop: { flexDirection: 'row', alignItems: 'flex-start', minHeight: 52 },
+  t: { width: 64, fontSize: 13, fontWeight: '700', color: c.ink, lineHeight: 17 },
   sourceTiny: { fontSize: 8, lineHeight: 10, marginTop: 1 },
-  rail: { width: 24, alignItems: 'center', alignSelf: 'stretch' },
-  dot: { width: 12, height: 12, borderRadius: 6, backgroundColor: c.ink, marginTop: 4 },
+  rail: { width: 20, alignItems: 'center', alignSelf: 'stretch' },
+  dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: c.ink, marginTop: 4 },
   seg: { flex: 1, width: 2, backgroundColor: c.divider },
-  n: { flex: 1, fontSize: 16, color: c.ink, marginLeft: 8 },
+  n: { flex: 1, fontSize: 13, color: c.ink, marginLeft: 8, lineHeight: 18 },
   buttonRow: { flexDirection: 'row', gap: 10, marginTop: 10 },
   btn: { flex: 1, marginTop: 10, minHeight: 54, borderRadius: r.field, backgroundColor: c.accent, flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
   btnT: { fontSize: 13, fontWeight: '700', textAlign: 'center' },
   action: { flex: 1, minHeight: 48, borderRadius: 14, flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   actionText: { fontWeight: '600', textAlign: 'center' },
   actionTextWhite: { color: '#fff', fontWeight: '700', textAlign: 'center' },
-  alternative: { borderWidth: 1, borderRadius: 18, padding: 14, marginTop: 12, gap: 9 },
   transferBox: { borderWidth: 1, borderRadius: 18, padding: 14, marginTop: 12, gap: 8 },
   section: { fontSize: 16, fontWeight: '700' },
   altText: { fontSize: 14, fontWeight: '600' },
-  altButton: { minHeight: 44, borderRadius: 12, paddingHorizontal: 12, justifyContent: 'center' },
   small: { fontSize: 11, lineHeight: 16 },
   infoBox: { borderRadius: 16, padding: 16, marginTop: 14, gap: 7 },
   reliability: { fontSize: 15, fontWeight: '700', lineHeight: 20 },

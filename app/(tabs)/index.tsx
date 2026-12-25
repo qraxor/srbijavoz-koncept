@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../../src/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather, MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -214,8 +215,8 @@ const s = StyleSheet.create({
   brandRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   logo: { width: 40, height: 40, borderRadius: 12, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' },
-  brandT: { fontSize: 20, fontWeight: '700', color: c.ink, fontFamily: 'SpaceGrotesk_700Bold' },
-  h1: { fontSize: 38, lineHeight: 42, fontWeight: '700', color: c.ink, marginTop: 28, letterSpacing: -0.5, fontFamily: 'SpaceGrotesk_700Bold' },
+  brandT: { fontSize: 20, fontWeight: '700', color: c.ink, fontFamily: 'Unbounded_700Bold' },
+  h1: { fontSize: 38, lineHeight: 42, fontWeight: '700', color: c.ink, marginTop: 28, letterSpacing: -0.5, fontFamily: 'Unbounded_700Bold' },
   card: { backgroundColor: c.surface, borderRadius: 24, padding: 16, marginTop: 22, elevation: 4, shadowColor: c.ink, shadowOpacity: 0.1, shadowRadius: 16, shadowOffset: { width: 0, height: 8 } },
   div: { height: 1, backgroundColor: c.divider },
   swap: { position: 'absolute', right: 16, top: 54, width: 44, height: 44, borderRadius: 22, backgroundColor: c.soft, alignItems: 'center', justifyContent: 'center' },

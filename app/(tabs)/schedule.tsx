@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View, RefreshControl } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, View, RefreshControl } from 'react-native';
+import { Text } from '../../src/typography';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
@@ -194,7 +195,7 @@ export default function Schedule() {
 
 const s = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingHorizontal: 24, paddingTop: 16 },
-  h1: { fontSize: 32, fontWeight: '700', color: c.ink },
+  h1: { fontSize: 32, fontWeight: '700', color: c.ink, fontFamily: 'Unbounded_700Bold' },
   pick: { marginHorizontal: 24, marginTop: 12, backgroundColor: c.surface, borderRadius: r.card, paddingHorizontal: 12 },
   chipsScroll: { flexGrow: 0, marginTop: 10 },
   chips: { paddingHorizontal: 24, gap: 8 },

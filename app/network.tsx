@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Text } from '../src/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -167,7 +168,7 @@ const s = StyleSheet.create({
   container: { padding: 16, paddingBottom: 36, gap: 12 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   back: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  title: { fontWeight: '700', fontFamily: 'SpaceGrotesk_700Bold' },
+  title: { fontWeight: '700', fontFamily: 'Unbounded_700Bold' },
   sub: { fontSize: 13, marginTop: 2 },
   mapCard: { borderRadius: r.card, padding: 6, alignItems: 'center', overflow: 'hidden' },
   legend: { borderRadius: r.card, padding: 16, gap: 10 },

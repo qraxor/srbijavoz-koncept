@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../src/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -126,7 +127,7 @@ const s = StyleSheet.create({
   container: { padding: 24, paddingBottom: 40, gap: 16 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   back: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  title: { flex: 1, fontSize: 24, fontWeight: '700', color: c.ink },
+  title: { flex: 1, fontSize: 24, fontWeight: '700', color: c.ink, fontFamily: 'Unbounded_700Bold' },
   card: { borderRadius: 18, paddingHorizontal: 16 },
   row: { paddingVertical: 12, gap: 2 },
   label: { fontSize: 13, fontWeight: '600', color: c.muted },

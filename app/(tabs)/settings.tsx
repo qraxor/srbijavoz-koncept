@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Text } from '../../src/typography';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Feather } from '@expo/vector-icons';
@@ -372,7 +373,7 @@ export default function SettingsScreen() {
 }
 const s = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  h1: { flex: 1, fontSize: 32, fontWeight: '700', color: c.ink },
+  h1: { flex: 1, fontSize: 32, fontWeight: '700', color: c.ink, fontFamily: 'Unbounded_700Bold' },
   label: { color: c.muted, fontSize: 13, fontWeight: '600', marginTop: 10 },
   row: { minHeight: 50, backgroundColor: c.surface, borderRadius: 14, paddingHorizontal: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   text: { color: c.ink, fontSize: 15 },
@@ -386,8 +387,8 @@ const s = StyleSheet.create({
   routeActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   routeAction: { minHeight: 38, borderRadius: 12, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', gap: 6 },
   timeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  timeInput: { width: 92, height: 42, borderRadius: 12, paddingHorizontal: 12, textAlign: 'center', fontWeight: '700' },
-  nameInput: { height: 46, borderRadius: 12, paddingHorizontal: 12, fontSize: 15 },
+  timeInput: { width: 92, height: 42, borderRadius: 12, paddingHorizontal: 12, textAlign: 'center', fontWeight: '700', fontFamily: 'Onest_700Bold' },
+  nameInput: { height: 46, borderRadius: 12, paddingHorizontal: 12, fontSize: 15, fontFamily: 'Onest_400Regular' },
   editorActions: { flexDirection: 'row', gap: 8, marginTop: 2 },
   editorButton: { flex: 1, minHeight: 44, borderRadius: 13, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
   actionText: { fontSize: 14, fontWeight: '700' },

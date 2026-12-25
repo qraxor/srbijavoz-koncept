@@ -37,9 +37,10 @@ export const ColorsProvider = ColorsContext.Provider;
 export const useColors = (): Colors => useContext(ColorsContext);
 export const fontSize = (size: number, large: boolean): number => Math.round(size * (large ? 1.2 : 1));
 export const fontName = {
-  heading: 'SpaceGrotesk_700Bold',
-  subheading: 'SpaceGrotesk_500Medium',
-  body: 'Inter_400Regular',
-  medium: 'Inter_500Medium',
-  semibold: 'Inter_600SemiBold',
+  heading: 'Unbounded_700Bold',
+  subheading: 'Unbounded_700Bold',
+  body: 'Onest_400Regular',
+  medium: 'Onest_500Medium',
+  semibold: 'Onest_600SemiBold',
+  bold: 'Onest_700Bold',
 };

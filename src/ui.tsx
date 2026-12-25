@@ -1,5 +1,6 @@
 import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Animated, FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Animated, FlatList, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { Text } from './typography';
 import { Feather } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { c, fontSize, r, useColors } from './theme';
@@ -334,7 +335,7 @@ export function StationField({ label, value, onChange, accent }: { label: string
 const s = StyleSheet.create({
   card: { backgroundColor: c.surface, borderRadius: r.card, padding: 18 },
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  time: { fontSize: 28, fontWeight: '700', color: c.ink, fontFamily: 'SpaceGrotesk_700Bold' },
+  time: { fontSize: 28, fontWeight: '700', color: c.ink, fontFamily: 'Unbounded_700Bold' },
   line: { flex: 1, height: 2, backgroundColor: c.divider, marginHorizontal: 12, justifyContent: 'center', alignItems: 'center' },
   dot: { width: 10, height: 10, borderRadius: 5, backgroundColor: c.accent },
   sub: { fontSize: 14, color: c.muted },
@@ -348,7 +349,7 @@ const s = StyleSheet.create({
   fl: { fontSize: 12, color: c.muted },
   fv: { fontSize: 17, fontWeight: '600', color: c.ink },
   mh: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 16 },
-  input: { flex: 1, height: 48, borderRadius: r.field, backgroundColor: c.surface, paddingHorizontal: 16, fontSize: 16, color: c.ink },
+  input: { flex: 1, height: 48, borderRadius: r.field, backgroundColor: c.surface, paddingHorizontal: 16, fontSize: 16, color: c.ink, fontFamily: 'Onest_400Regular' },
   x: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   item: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 24, minHeight: 52, borderBottomWidth: 1, borderBottomColor: c.divider },
   itemT: { fontSize: 16, color: c.ink },

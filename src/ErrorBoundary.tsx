@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './typography';
 import { useTranslation } from 'react-i18next';
 import { useColors } from './theme';
 
@@ -37,7 +38,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
 
 const s = StyleSheet.create({
   container: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32, gap: 12 },
-  title: { fontSize: 22, fontWeight: '700', textAlign: 'center' },
+  title: { fontSize: 22, fontWeight: '700', textAlign: 'center', fontFamily: 'Unbounded_700Bold' },
   body: { fontSize: 14, lineHeight: 20, textAlign: 'center' },
   button: { marginTop: 8, minHeight: 48, borderRadius: 14, paddingHorizontal: 24, alignItems: 'center', justifyContent: 'center' },
   buttonText: { color: '#fff', fontSize: 15, fontWeight: '700' },

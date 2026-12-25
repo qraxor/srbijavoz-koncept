@@ -16,8 +16,12 @@ import { routePreferredTrip } from '../src/saved-routes';
 import { registerPushDevice, type PushRouteSubscription } from '../src/push-registration';
 import { setNotificationHandler } from '../src/notify';
 import '../src/i18n';
-import { useFonts, Inter_400Regular, Inter_500Medium, Inter_600SemiBold } from '@expo-google-fonts/inter';
-import { SpaceGrotesk_500Medium, SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
+import { useFonts } from 'expo-font';
+import { Onest_400Regular } from '@expo-google-fonts/onest/400Regular';
+import { Onest_500Medium } from '@expo-google-fonts/onest/500Medium';
+import { Onest_600SemiBold } from '@expo-google-fonts/onest/600SemiBold';
+import { Onest_700Bold } from '@expo-google-fonts/onest/700Bold';
+import { Unbounded_700Bold } from '@expo-google-fonts/unbounded/700Bold';
 import { ColorsProvider, darkColors, lightColors } from '../src/theme';
 import { ErrorBoundary } from '../src/ErrorBoundary';
 
@@ -37,7 +41,7 @@ export default function Root() {
   const offline = networkState.isConnected === false || networkState.isInternetReachable === false;
   const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
   const dark = settings.theme === 'dark' || (settings.theme === 'system' && scheme === 'dark');
-  const [fontsLoaded] = useFonts({ Inter_400Regular, Inter_500Medium, Inter_600SemiBold, SpaceGrotesk_500Medium, SpaceGrotesk_700Bold });
+  const [fontsLoaded] = useFonts({ Onest_400Regular, Onest_500Medium, Onest_600SemiBold, Onest_700Bold, Unbounded_700Bold });
   useLiveSync();
   useEffect(() => {
     void setNotificationHandler();

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../../src/typography';
 import { Feather } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -141,7 +142,7 @@ export default function OfficialNews() {
 const s = StyleSheet.create({
   container: { padding: 24, paddingBottom: 36, gap: 12 },
   head: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  title: { flex: 1, color: c.ink, fontSize: 32, fontWeight: '700', fontFamily: 'SpaceGrotesk_700Bold' },
+  title: { flex: 1, color: c.ink, fontSize: 32, fontWeight: '700', fontFamily: 'Unbounded_700Bold' },
   intro: { color: c.muted, lineHeight: 21 },
   sourceBox: { minHeight: 46, borderRadius: 14, paddingHorizontal: 14, flexDirection: 'row', gap: 9, alignItems: 'center' },
   status: { flex: 1, fontSize: 12, lineHeight: 17, fontWeight: '600' },
