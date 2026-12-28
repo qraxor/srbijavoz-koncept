@@ -2,6 +2,15 @@
 
 `index.ts` is a Cloudflare Worker version of the app's small server API. It uses KV for the live snapshot, push subscriptions, and official-news cache. `wrangler.jsonc` targets the existing Worker name `tiny-hall-6a5a` and keeps the user-reported one-minute cron (`* * * * *`).
 
+## KV write budget
+
+Cloudflare's free plan currently includes 100,000 KV reads per day and 1,000 writes and 1,000 deletes to different keys per day, with at most 1 write per second to the same key ([KV limits](https://developers.cloudflare.com/kv/platform/limits/), [KV pricing](https://developers.cloudflare.com/kv/platform/pricing/), checked 2026-12-28). D1 on Workers Free includes 100,000 rows written and 5 million rows read per day ([D1 pricing](https://developers.cloudflare.com/d1/platform/pricing/), checked 2026-12-28). Subscriptions and mutable state were considered for D1, but this Worker keeps KV so no new binding or data migration is required in this stage.
+
+- Each live or news poll fetches first and stores the result together with `lastAttemptAt` in a single `put()`. The separate attempt-marker write was removed. Unchanged payloads are detected by content hash and skip the write until the 30-minute cache heartbeat (48 live + 48 news writes per day in steady state).
+- The Worker keeps a soft daily write budget in `state:write-budget`, persisted in batches of 10 counted writes so accounting does not add an extra write to every poll. Background polling backs off at 50% / 75% / 90% of the 650-write budget (intervals ×2 / ×4 / ×8) and pauses at 100%. Subscription writes are soft-capped at 900 daily writes, leaving headroom under Cloudflare's 1,000/day free limit. The counter resets at 00:00 UTC.
+- KV write errors (including `429` and daily-limit errors) are caught. `/live` and `/news` then serve the last cached payload with `"stale": true` (`isStale: true` for news too) instead of throwing; `POST /push-subscriptions` returns `503` with a JSON error. The scheduled handler catches errors so a cron run cannot fail.
+- A deterministic one-day simulation with 100 new subscriptions is covered by `index.test.ts`: 96 heartbeats + 100 subscription writes + 19 batched budget writes = 215 KV writes per day, below the 300-write target and the Cloudflare 1,000/day limit.
+
 ## First deploy
 
 From this directory:

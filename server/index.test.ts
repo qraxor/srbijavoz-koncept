@@ -1,7 +1,8 @@
-import { handleRequest, isCriticalServiceNotice, officialSrbijaVozUrl, type Env } from './index';
+import worker, { handleRequest, isCriticalServiceNotice, officialSrbijaVozUrl, type Env } from './index';
 
-function memoryEnv(): Env & { values: Map<string, string> } {
+function memoryEnv(): Env & { values: Map<string, string>; putKeys: string[] } {
   const values = new Map<string, string>();
+  const putKeys: string[] = [];
   return {
     SRBIJAVOZ_KV: {
       async get(key, type) {
@@ -10,12 +11,33 @@ function memoryEnv(): Env & { values: Map<string, string> } {
         return type === 'json' ? (JSON.parse(value) as unknown) : value;
       },
       async put(key, value) {
+        putKeys.push(key);
         values.set(key, value);
       },
     },
     values,
+    putKeys,
   };
 }
+
+async function runScheduled(env: Env, now: Date): Promise<void> {
+  let pending: Promise<unknown> = Promise.resolve();
+  worker.scheduled({ scheduledTime: now.getTime(), cron: '* * * * *' }, env, {
+    waitUntil(promise) {
+      pending = promise;
+    },
+  });
+  await pending;
+}
+
+const newsPost = (overrides: Record<string, unknown> = {}) => ({
+  id: 7495,
+  date_gmt: '2026-12-11T08:39:14',
+  link: 'https://srbijavoz.rs/vesti/raspored/',
+  title: { rendered: 'Red vožnje 2026/2027' },
+  excerpt: { rendered: 'Zvanično obaveštenje' },
+  ...overrides,
+});
 
 const INFO_URL = 'https://www.srbvoz.rs/wp-json/wp/v2/info_post?per_page=30&rstr_script=lat&_fields=id,date,date_gmt,link,title,content';
 const NEWS_URL = 'https://srbijavoz.rs/wp-json/wp/v2/posts?per_page=20&_fields=id,date,date_gmt,link,title,excerpt,categories&rstr_script=lat';
@@ -250,5 +272,351 @@ describe('Cloudflare Worker API and official live status', () => {
       { ...env, API_KEY: 'configured-secret' },
     );
     expect(gated.status).toBe(401);
+  });
+});
+
+describe('Cloudflare Worker KV write budget', () => {
+  it('writes the live result and attempt marker in one KV put, skips unchanged results and refreshes on heartbeat', async () => {
+    const env = memoryEnv();
+    const t0 = new Date('2026-12-11T12:30:00+01:00');
+    let title = 'Izmena organizacije saobraćaja';
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === INFO_URL) return new Response(JSON.stringify([infoPost({ title: { rendered: title } })]), { status: 200 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(t0);
+      const first = await handleRequest(new Request('https://worker.test/live'), env);
+      expect(first.status).toBe(200);
+      expect(await first.json()).toMatchObject({ available: true, stale: false, source: 'official-info-post' });
+      const stored = JSON.parse(env.values.get('state:official-live') ?? '{}') as { fetchedAt?: number; lastAttemptAt?: number; contentHash?: string };
+      expect(stored.fetchedAt).toBe(t0.getTime());
+      expect(stored.lastAttemptAt).toBe(t0.getTime());
+      expect(typeof stored.contentHash).toBe('string');
+      expect(env.putKeys).toEqual(['state:official-live']);
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+      const t3 = new Date(t0.getTime() + 3 * 60_000);
+      jest.setSystemTime(t3);
+      const second = await handleRequest(new Request('https://worker.test/live'), env);
+      expect(await second.json()).toMatchObject({ available: true, stale: false });
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(env.putKeys).toEqual(['state:official-live']);
+      expect((JSON.parse(env.values.get('state:official-live') ?? '{}') as { fetchedAt?: number }).fetchedAt).toBe(t0.getTime());
+
+      const t31 = new Date(t0.getTime() + 31 * 60_000);
+      jest.setSystemTime(t31);
+      const third = await handleRequest(new Request('https://worker.test/live'), env);
+      expect(await third.json()).toMatchObject({ available: true, stale: false });
+      expect(env.putKeys).toEqual(['state:official-live', 'state:official-live']);
+      const heartbeat = JSON.parse(env.values.get('state:official-live') ?? '{}') as { fetchedAt?: number; contentHash?: string };
+      expect(heartbeat.fetchedAt).toBe(t31.getTime());
+      expect(heartbeat.contentHash).toBe(stored.contentHash);
+
+      title = 'Obustava saobraćaja';
+      const t34 = new Date(t0.getTime() + 34 * 60_000);
+      jest.setSystemTime(t34);
+      const fourth = await handleRequest(new Request('https://worker.test/live'), env);
+      expect(await fourth.json()).toMatchObject({ available: true, stale: false });
+      expect(env.putKeys).toEqual(['state:official-live', 'state:official-live', 'state:official-live']);
+      const changed = JSON.parse(env.values.get('state:official-live') ?? '{}') as { fetchedAt?: number; contentHash?: string };
+      expect(changed.fetchedAt).toBe(t34.getTime());
+      expect(changed.contentHash).not.toBe(stored.contentHash);
+    } finally {
+      jest.useRealTimers();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('writes each scheduled live/news cycle once per key and skips unchanged results', async () => {
+    const env = memoryEnv();
+    const t0 = new Date('2026-12-11T12:30:00+01:00');
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === INFO_URL) return new Response(JSON.stringify([infoPost()]), { status: 200 });
+      if (url === NEWS_URL) return new Response(JSON.stringify([newsPost()]), { status: 200 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(t0);
+      await runScheduled(env, t0);
+      expect(env.putKeys.filter((key) => key === 'state:official-live')).toHaveLength(1);
+      expect(env.putKeys.filter((key) => key === 'state:official-news')).toHaveLength(1);
+      expect(env.putKeys.filter((key) => key === 'state:write-budget')).toHaveLength(0);
+      const firstLive = JSON.parse(env.values.get('state:official-live') ?? '{}') as { lastAttemptAt?: number };
+      const firstNews = JSON.parse(env.values.get('state:official-news') ?? '{}') as { lastAttemptAt?: number };
+      expect(firstLive.lastAttemptAt).toBe(t0.getTime());
+      expect(firstNews.lastAttemptAt).toBe(t0.getTime());
+      const callsAfterFirst = fetchSpy.mock.calls.length;
+      expect(callsAfterFirst).toBe(2);
+
+      const t16 = new Date(t0.getTime() + 16 * 60_000);
+      jest.setSystemTime(t16);
+      await runScheduled(env, t16);
+      expect(fetchSpy.mock.calls.length).toBe(callsAfterFirst + 2);
+      expect(env.putKeys.filter((key) => key === 'state:official-live')).toHaveLength(1);
+      expect(env.putKeys.filter((key) => key === 'state:official-news')).toHaveLength(1);
+      expect((JSON.parse(env.values.get('state:official-news') ?? '{}') as { fetchedAt?: number }).fetchedAt).toBe(t0.getTime());
+
+      const t31 = new Date(t0.getTime() + 31 * 60_000);
+      jest.setSystemTime(t31);
+      await runScheduled(env, t31);
+      expect(env.putKeys.filter((key) => key === 'state:official-live')).toHaveLength(2);
+      expect(env.putKeys.filter((key) => key === 'state:official-news')).toHaveLength(2);
+      expect((JSON.parse(env.values.get('state:official-live') ?? '{}') as { fetchedAt?: number }).fetchedAt).toBe(t31.getTime());
+      expect((JSON.parse(env.values.get('state:official-news') ?? '{}') as { fetchedAt?: number }).fetchedAt).toBe(t31.getTime());
+    } finally {
+      jest.useRealTimers();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('serves cached live data with stale flag when KV writes hit the daily limit and pauses further writes', async () => {
+    const env = memoryEnv();
+    const t0 = new Date('2026-12-11T12:30:00+01:00');
+    let content = '<p>Voz br. 2760 neće saobraćati.</p>';
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === INFO_URL) return new Response(JSON.stringify([infoPost({ content: { rendered: content } })]), { status: 200 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(t0);
+      const initial = await handleRequest(new Request('https://worker.test/live'), env);
+      expect(initial.status).toBe(200);
+      expect(await initial.json()).toMatchObject({ available: true, stale: false });
+
+      content = '<p>Voz br. 7100 neće saobraćati.</p>';
+      let rejectedPuts = 0;
+      env.SRBIJAVOZ_KV.put = async () => {
+        rejectedPuts += 1;
+        throw new Error('KV PUT failed: 429 Too Many Requests');
+      };
+      const t3 = new Date(t0.getTime() + 3 * 60_000);
+      jest.setSystemTime(t3);
+      const limited = await handleRequest(new Request('https://worker.test/live'), env);
+      expect(limited.status).toBe(200);
+      const limitedPayload = (await limited.json()) as { available: boolean; stale: boolean; fetchedAt: number; updates: Array<{ trainNumber: number }> };
+      expect(limitedPayload.available).toBe(true);
+      expect(limitedPayload.stale).toBe(true);
+      expect(limitedPayload.fetchedAt).toBe(t0.getTime());
+      expect(limitedPayload.updates.map((update) => update.trainNumber)).toEqual([2760]);
+      expect(rejectedPuts).toBe(1);
+
+      const callsAfterLimit = fetchSpy.mock.calls.length;
+      const t6 = new Date(t0.getTime() + 6 * 60_000);
+      jest.setSystemTime(t6);
+      const paused = await handleRequest(new Request('https://worker.test/live'), env);
+      expect(paused.status).toBe(200);
+      const pausedPayload = (await paused.json()) as { available: boolean; stale: boolean; fetchedAt: number; updates: Array<{ trainNumber: number }> };
+      expect(pausedPayload).toMatchObject({ available: true, stale: true, fetchedAt: t0.getTime() });
+      expect(pausedPayload.updates.map((update) => update.trainNumber)).toEqual([2760]);
+      expect(fetchSpy.mock.calls.length).toBe(callsAfterLimit);
+      expect(rejectedPuts).toBe(1);
+    } finally {
+      jest.useRealTimers();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('serves cached news with stale flag when a scheduled write hits the daily limit', async () => {
+    const env = memoryEnv();
+    const t0 = new Date('2026-12-11T12:30:00+01:00');
+    const oldArticle = {
+      id: 7001,
+      title: 'Prethodna vest',
+      excerpt: 'Stari sadržaj',
+      publishedAt: '2026-12-11T08:00:00.000Z',
+      url: 'https://srbijavoz.rs/vesti/stara/',
+    };
+    await env.SRBIJAVOZ_KV.put('state:official-news', JSON.stringify({ items: [oldArticle], fetchedAt: t0.getTime(), available: true, lastAttemptAt: t0.getTime(), contentHash: 'seed-news' }));
+    env.putKeys.length = 0;
+    let rejectedPuts = 0;
+    env.SRBIJAVOZ_KV.put = async () => {
+      rejectedPuts += 1;
+      throw new Error('KV PUT failed: 429 Too Many Requests');
+    };
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === INFO_URL) return new Response(JSON.stringify([infoPost()]), { status: 200 });
+      if (url === NEWS_URL) return new Response(JSON.stringify([newsPost({ id: 7500, title: { rendered: 'Nova vest' } })]), { status: 200 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    jest.useFakeTimers();
+    try {
+      const t16 = new Date(t0.getTime() + 16 * 60_000);
+      jest.setSystemTime(t16);
+      await runScheduled(env, t16);
+      expect(rejectedPuts).toBe(1);
+      expect(fetchSpy.mock.calls.some(([url]) => String(url) === NEWS_URL)).toBe(false);
+      const response = await handleRequest(new Request('https://worker.test/news'), env);
+      expect(response.status).toBe(200);
+      const payload = (await response.json()) as { available: boolean; stale: boolean; isStale: boolean; items: Array<{ id: number }> };
+      expect(payload).toMatchObject({ available: true, stale: true, isStale: true });
+      expect(payload.items.map((item) => item.id)).toEqual([7001]);
+    } finally {
+      jest.useRealTimers();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('backs off polling as the daily write budget approaches its soft limit', async () => {
+    const t0 = new Date('2026-12-11T12:30:00+01:00');
+    const day = t0.toISOString().slice(0, 10);
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === INFO_URL) return new Response(JSON.stringify([infoPost()]), { status: 200 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    async function seed(writes: number): Promise<ReturnType<typeof memoryEnv>> {
+      const env = memoryEnv();
+      await env.SRBIJAVOZ_KV.put('state:write-budget', JSON.stringify({ day, writes }));
+      await env.SRBIJAVOZ_KV.put(
+        'state:official-live',
+        JSON.stringify({ updates: [], notices: [], fetchedAt: t0.getTime(), available: true, lastAttemptAt: t0.getTime(), source: 'official-info-post', contentHash: 'seed' }),
+      );
+      env.putKeys.length = 0;
+      return env;
+    }
+    jest.useFakeTimers();
+    try {
+      // 50% of the budget: live interval doubles from 2 to 4 minutes.
+      const half = await seed(330);
+      jest.setSystemTime(new Date(t0.getTime() + 2.5 * 60_000));
+      const callsBefore = fetchSpy.mock.calls.length;
+      const throttled = await handleRequest(new Request('https://worker.test/live'), half);
+      expect(throttled.status).toBe(200);
+      expect(await throttled.json()).toMatchObject({ available: true, stale: false });
+      expect(fetchSpy.mock.calls.length).toBe(callsBefore);
+      expect(half.putKeys).toHaveLength(0);
+      jest.setSystemTime(new Date(t0.getTime() + 4.5 * 60_000));
+      await handleRequest(new Request('https://worker.test/live'), half);
+      expect(fetchSpy.mock.calls.length).toBe(callsBefore + 1);
+      expect(half.putKeys).toEqual(['state:official-live']);
+
+      // 90% of the budget: live interval grows eightfold (16 minutes).
+      const near = await seed(590);
+      const callsBeforeNear = fetchSpy.mock.calls.length;
+      jest.setSystemTime(new Date(t0.getTime() + 7 * 60_000));
+      await handleRequest(new Request('https://worker.test/live'), near);
+      expect(fetchSpy.mock.calls.length).toBe(callsBeforeNear);
+      jest.setSystemTime(new Date(t0.getTime() + 17 * 60_000));
+      await handleRequest(new Request('https://worker.test/live'), near);
+      expect(fetchSpy.mock.calls.length).toBe(callsBeforeNear + 1);
+      expect(near.putKeys).toEqual(['state:official-live']);
+
+      // At the soft limit polling pauses and cached data is returned with stale=true.
+      const capped = await seed(650);
+      const callsBeforeCap = fetchSpy.mock.calls.length;
+      jest.setSystemTime(new Date(t0.getTime() + 20 * 60_000));
+      const paused = await handleRequest(new Request('https://worker.test/live'), capped);
+      expect(paused.status).toBe(200);
+      expect(await paused.json()).toMatchObject({ available: true, stale: true, fetchedAt: t0.getTime() });
+      expect(fetchSpy.mock.calls.length).toBe(callsBeforeCap);
+      expect(capped.putKeys).toHaveLength(0);
+    } finally {
+      jest.useRealTimers();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('persists the daily write budget in batches and handles subscription write failures gracefully', async () => {
+    const env = memoryEnv();
+    const t0 = new Date('2026-12-11T12:30:00+01:00');
+    const day = t0.toISOString().slice(0, 10);
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(t0);
+      await env.SRBIJAVOZ_KV.put('state:write-budget', JSON.stringify({ day, writes: 5 }));
+      env.putKeys.length = 0;
+      for (let index = 0; index < 10; index += 1) {
+        const response = await handleRequest(
+          new Request('https://worker.test/push-subscriptions', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ token: `ExponentPushToken[budget_${index}]` }),
+          }),
+          env,
+        );
+        expect(response.status).toBe(200);
+      }
+      expect(env.putKeys.filter((key) => key === 'state:push-subscriptions')).toHaveLength(10);
+      expect(env.putKeys.filter((key) => key === 'state:write-budget')).toHaveLength(1);
+      const persisted = JSON.parse(env.values.get('state:write-budget') ?? '{}') as { day?: string; writes?: number };
+      expect(persisted).toEqual({ day, writes: 16 });
+    } finally {
+      jest.useRealTimers();
+    }
+
+    const failing = memoryEnv();
+    failing.SRBIJAVOZ_KV.put = async () => {
+      throw new Error('KV PUT failed: 429 Too Many Requests');
+    };
+    const failed = await handleRequest(
+      new Request('https://worker.test/push-subscriptions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: 'ExponentPushToken[failed_1]' }),
+      }),
+      failing,
+    );
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toEqual({ error: 'storage limit reached' });
+  });
+
+  it('stays under 300 idle KV writes per day, including 100 new subscriptions', async () => {
+    const env = memoryEnv();
+    const start = new Date('2026-12-11T00:00:00Z');
+    const info = [infoPost({ date_gmt: '2026-12-11T00:00:00' })];
+    const news = [newsPost({ date_gmt: '2026-12-11T00:00:00' })];
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === INFO_URL) return new Response(JSON.stringify(info), { status: 200 });
+      if (url === NEWS_URL) return new Response(JSON.stringify(news), { status: 200 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    jest.useFakeTimers();
+    try {
+      let subscriptionsCreated = 0;
+      for (let minute = 0; minute < 24 * 60; minute += 5) {
+        const at = new Date(start.getTime() + minute * 60_000);
+        jest.setSystemTime(at);
+        if (subscriptionsCreated < 100) {
+          const response = await handleRequest(
+            new Request('https://worker.test/push-subscriptions', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ token: `ExponentPushToken[idle_${subscriptionsCreated}]` }),
+            }),
+            env,
+          );
+          expect(response.status).toBe(200);
+          subscriptionsCreated += 1;
+        }
+        await runScheduled(env, at);
+      }
+      expect(subscriptionsCreated).toBe(100);
+      expect(env.putKeys.length).toBe(215);
+      expect(env.putKeys.length).toBeLessThanOrEqual(300);
+      const budget = JSON.parse(env.values.get('state:write-budget') ?? '{}') as { writes?: number };
+      expect(budget.writes).toBeLessThanOrEqual(env.putKeys.length);
+      expect(env.putKeys.length - (budget.writes ?? 0)).toBeLessThanOrEqual(9);
+
+      const idleEnv = memoryEnv();
+      for (let minute = 0; minute < 24 * 60; minute += 5) {
+        const at = new Date(start.getTime() + minute * 60_000);
+        jest.setSystemTime(at);
+        await runScheduled(idleEnv, at);
+      }
+      expect(idleEnv.putKeys.length).toBe(105);
+      expect(idleEnv.putKeys.length).toBeLessThanOrEqual(300);
+    } finally {
+      jest.useRealTimers();
+      fetchSpy.mockRestore();
+    }
   });
 });

@@ -19,6 +19,7 @@ export type LivePayload = {
   fetchedAt: number;
   feedConfigured: boolean;
   available: boolean;
+  stale: boolean;
   source: 'official-info-post' | 'unavailable';
 };
 
@@ -37,7 +38,14 @@ type ExecutionContextLike = { waitUntil(promise: Promise<unknown>): void };
 type ScheduledControllerLike = { scheduledTime: number; cron: string };
 type NewsArticle = { id: number; title: string; excerpt: string; publishedAt: string; url: string };
 type NewsFailureCode = 'source-blocked' | 'source-unavailable';
-type NewsCache = { items: NewsArticle[]; fetchedAt: number | null; available: boolean; lastAttemptAt: number | null; failureCode?: NewsFailureCode };
+type NewsCache = {
+  items: NewsArticle[];
+  fetchedAt: number | null;
+  available: boolean;
+  lastAttemptAt: number | null;
+  failureCode?: NewsFailureCode;
+  contentHash?: string;
+};
 type LiveCache = {
   updates: LiveUpdate[];
   notices: NewsArticle[];
@@ -46,7 +54,11 @@ type LiveCache = {
   lastAttemptAt: number | null;
   source: 'official-info-post';
   failureCode?: NewsFailureCode;
+  contentHash?: string;
 };
+type WriteBudgetState = { day: string; writes: number; unflushed: number; exhausted: boolean };
+type WriteOutcome = { ok: boolean; limitReached: boolean };
+type PollOutcome = { attempted: boolean; wrote: boolean; writeFailed: boolean; paused: boolean };
 type QuietHours = { enabled?: boolean; startHour?: number; endHour?: number };
 type PushRoute = {
   id: string;
@@ -94,12 +106,27 @@ const LIVE_MAX_AGE_MS = 24 * 60 * 60_000;
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_SUBSCRIPTIONS = 500;
 const MAX_NUMBER_LIST = 100;
+// Cloudflare Workers KV free plan: 1,000 writes/day across different keys, 1 write/sec/key.
+// https://developers.cloudflare.com/kv/platform/limits/ and https://developers.cloudflare.com/kv/platform/pricing/
+// Keep background polling below the hard limit so subscriptions and burst writes still fit.
+const KV_FREE_DAILY_WRITES = 1000;
+const POLL_WRITE_BUDGET = 650;
+const SUBSCRIPTION_WRITE_SOFT_LIMIT = KV_FREE_DAILY_WRITES - 100;
+const WRITE_BUDGET_FLUSH_EVERY = 10;
+const WRITE_BUDGET_TTL_SECONDS = 2 * 24 * 60 * 60;
+// Unchanged feeds are verified without writing; their freshness marker is refreshed twice an hour.
+const CACHE_HEARTBEAT_MS = 30 * 60_000;
 const KV_KEYS = {
   subscriptions: 'state:push-subscriptions',
   news: 'state:official-news',
   newsQueue: 'state:official-news-push-queue',
   live: 'state:official-live',
+  writeBudget: 'state:write-budget',
 } as const;
+
+const writeBudgets = new WeakMap<KVNamespaceLike, WriteBudgetState>();
+type PollMemory = { live?: number; news?: number };
+const pollMemory = new WeakMap<KVNamespaceLike, PollMemory>();
 
 const CORS_HEADERS: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -184,8 +211,126 @@ async function readKVJson<T>(env: Env, key: string, fallback: T): Promise<T> {
   }
 }
 
-async function writeKVJson(env: Env, key: string, value: unknown, expirationTtl?: number): Promise<void> {
-  await env.SRBIJAVOZ_KV.put(key, JSON.stringify(value), expirationTtl ? { expirationTtl } : undefined);
+function isKvLimitError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /429|too many requests|daily.*limit|limit.*exceed|quota/i.test(message);
+}
+
+function utcDay(nowMs: number): string {
+  return new Date(nowMs).toISOString().slice(0, 10);
+}
+
+async function getWriteBudget(env: Env, nowMs: number): Promise<WriteBudgetState> {
+  const day = utcDay(nowMs);
+  let budget = writeBudgets.get(env.SRBIJAVOZ_KV);
+  if (!budget) {
+    const stored = await readKVJson<unknown>(env, KV_KEYS.writeBudget, null);
+    const writes = isRecord(stored) && stored.day === day && typeof stored.writes === 'number' && Number.isFinite(stored.writes) && stored.writes > 0 ? Math.floor(stored.writes) : 0;
+    budget = { day, writes, unflushed: 0, exhausted: false };
+    writeBudgets.set(env.SRBIJAVOZ_KV, budget);
+    return budget;
+  }
+  if (budget.day !== day) {
+    budget.day = day;
+    budget.writes = 0;
+    budget.unflushed = 0;
+    budget.exhausted = false;
+  }
+  return budget;
+}
+
+function markBudgetExhausted(budget: WriteBudgetState): void {
+  budget.exhausted = true;
+  budget.writes = Math.max(budget.writes, POLL_WRITE_BUDGET);
+}
+
+async function persistWriteBudget(env: Env, budget: WriteBudgetState): Promise<void> {
+  try {
+    await env.SRBIJAVOZ_KV.put(KV_KEYS.writeBudget, JSON.stringify({ day: budget.day, writes: budget.writes }), { expirationTtl: WRITE_BUDGET_TTL_SECONDS });
+  } catch (error) {
+    if (isKvLimitError(error)) markBudgetExhausted(budget);
+  }
+}
+
+async function recordWrite(env: Env, nowMs: number): Promise<WriteBudgetState> {
+  const budget = await getWriteBudget(env, nowMs);
+  budget.writes += 1;
+  budget.unflushed += 1;
+  if (budget.unflushed >= WRITE_BUDGET_FLUSH_EVERY) {
+    budget.unflushed = 0;
+    budget.writes += 1;
+    await persistWriteBudget(env, budget);
+  }
+  return budget;
+}
+
+/** Best-effort single KV write; never throws, records the write budget and marks limit errors. */
+async function writeKVJson(env: Env, key: string, value: unknown, nowMs: number, expirationTtl?: number): Promise<WriteOutcome> {
+  const budget = await getWriteBudget(env, nowMs);
+  if (budget.exhausted) return { ok: false, limitReached: true };
+  await recordWrite(env, nowMs);
+  if (budget.exhausted) return { ok: false, limitReached: true };
+  try {
+    await env.SRBIJAVOZ_KV.put(key, JSON.stringify(value), expirationTtl ? { expirationTtl } : undefined);
+    return { ok: true, limitReached: false };
+  } catch (error) {
+    const limitReached = isKvLimitError(error);
+    if (limitReached) markBudgetExhausted(budget);
+    return { ok: false, limitReached };
+  }
+}
+
+function pollIntervalMs(baseMs: number, budget: WriteBudgetState): number {
+  if (budget.exhausted || budget.writes >= POLL_WRITE_BUDGET) return Number.POSITIVE_INFINITY;
+  const ratio = budget.writes / POLL_WRITE_BUDGET;
+  if (ratio >= 0.9) return baseMs * 8;
+  if (ratio >= 0.75) return baseMs * 4;
+  if (ratio >= 0.5) return baseMs * 2;
+  return baseMs;
+}
+
+function getPollMemory(env: Env): PollMemory {
+  let memory = pollMemory.get(env.SRBIJAVOZ_KV);
+  if (!memory) {
+    memory = {};
+    pollMemory.set(env.SRBIJAVOZ_KV, memory);
+  }
+  return memory;
+}
+
+function stableValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (isRecord(value)) {
+    const sorted: RecordValue = {};
+    for (const key of Object.keys(value).sort()) sorted[key] = stableValue(value[key]);
+    return sorted;
+  }
+  return value;
+}
+
+function hashString(input: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let index = 0; index < input.length; index += 1) {
+    const code = input.charCodeAt(index);
+    h1 = Math.imul(h1 ^ code, 2654435761);
+    h2 = Math.imul(h2 ^ code, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(16);
+}
+
+function hashContent(value: unknown): string {
+  return hashString(JSON.stringify(stableValue(value)));
+}
+
+function liveContentHash(updates: LiveUpdate[], notices: NewsArticle[], available: boolean, failureCode?: NewsFailureCode): string {
+  return hashContent({ kind: 'live', updates, notices, available, failureCode: failureCode ?? null });
+}
+
+function newsContentHash(items: NewsArticle[], available: boolean, failureCode?: NewsFailureCode): string {
+  return hashContent({ kind: 'news', items, available, failureCode: failureCode ?? null });
 }
 
 function jsonResponse(value: unknown, status = 200): Response {
@@ -309,6 +454,7 @@ async function getLiveCache(env: Env): Promise<LiveCache> {
     lastAttemptAt: typeof value.lastAttemptAt === 'number' && Number.isFinite(value.lastAttemptAt) ? value.lastAttemptAt : null,
     source: OFFICIAL_LIVE_SOURCE,
     ...(failureCode ? { failureCode } : {}),
+    ...(typeof value.contentHash === 'string' ? { contentHash: value.contentHash } : {}),
   };
 }
 
@@ -331,45 +477,51 @@ async function fetchOfficialInfoNotices(): Promise<NewsArticle[]> {
   return feed.items;
 }
 
-/** Poll Srbija Voz's official `info_post` notices and cache derived live updates. */
-async function pollOfficialLive(env: Env, now: Date): Promise<void> {
-  const cached = await getLiveCache(env);
+/** Poll Srbija Voz's official `info_post` notices; write the result and attempt marker together once. */
+async function pollOfficialLive(env: Env, now: Date): Promise<PollOutcome> {
   const nowMs = now.getTime();
-  if (cached.lastAttemptAt !== null && nowMs - cached.lastAttemptAt < LIVE_POLL_INTERVAL_MS) return;
-  await writeKVJson(env, KV_KEYS.live, { ...cached, lastAttemptAt: nowMs });
-  let failureCode: NewsFailureCode = 'source-unavailable';
+  const cached = await getLiveCache(env);
+  const budget = await getWriteBudget(env, nowMs);
+  const interval = pollIntervalMs(LIVE_POLL_INTERVAL_MS, budget);
+  const idle: PollOutcome = { attempted: false, wrote: false, writeFailed: false, paused: !Number.isFinite(interval) };
+  if (!Number.isFinite(interval)) return idle;
+  const memory = getPollMemory(env);
+  const lastAttempt = Math.max(cached.lastAttemptAt ?? 0, memory.live ?? 0);
+  if (lastAttempt > 0 && nowMs - lastAttempt < interval) return idle;
+  memory.live = nowMs;
+
+  let next: LiveCache;
   try {
     const notices = await fetchOfficialInfoNotices();
     const updates = infoPostsToLiveUpdates(notices, nowMs, LIVE_MAX_AGE_MS);
-    await writeKVJson(
-      env,
-      KV_KEYS.live,
-      {
-        updates,
-        notices,
-        fetchedAt: nowMs,
-        available: true,
-        lastAttemptAt: nowMs,
-        source: OFFICIAL_LIVE_SOURCE,
-      },
-      7 * 24 * 60 * 60,
-    );
+    next = {
+      updates,
+      notices,
+      fetchedAt: nowMs,
+      available: true,
+      lastAttemptAt: nowMs,
+      source: OFFICIAL_LIVE_SOURCE,
+      contentHash: liveContentHash(updates, notices, true),
+    };
   } catch (error) {
     const status = (error as { status?: number }).status;
-    if (status !== undefined && [401, 403, 406, 429].includes(status)) failureCode = 'source-blocked';
+    const failureCode: NewsFailureCode = status !== undefined && [401, 403, 406, 429].includes(status) ? 'source-blocked' : 'source-unavailable';
     const stillFresh = cached.fetchedAt !== null && nowMs - cached.fetchedAt <= LIVE_MAX_AGE_MS;
-    await writeKVJson(
-      env,
-      KV_KEYS.live,
-      {
-        ...cached,
-        available: stillFresh,
-        lastAttemptAt: nowMs,
-        failureCode,
-      },
-      7 * 24 * 60 * 60,
-    );
+    next = {
+      ...cached,
+      available: stillFresh,
+      lastAttemptAt: nowMs,
+      failureCode,
+      contentHash: liveContentHash(cached.updates, cached.notices, stillFresh, failureCode),
+    };
   }
+
+  const heartbeatDue = cached.lastAttemptAt === null || nowMs - cached.lastAttemptAt >= CACHE_HEARTBEAT_MS;
+  if (!heartbeatDue && cached.contentHash === next.contentHash && cached.available === next.available) {
+    return { attempted: true, wrote: false, writeFailed: false, paused: false };
+  }
+  const outcome = await writeKVJson(env, KV_KEYS.live, next, nowMs, 7 * 24 * 60 * 60);
+  return { attempted: true, wrote: outcome.ok, writeFailed: !outcome.ok, paused: false };
 }
 
 function isQuietHours(now: Date, quiet: QuietHours): boolean {
@@ -400,19 +552,33 @@ async function sendExpoPush(token: string, title: string, body: string, data: Re
   }
 }
 
-async function pollOfficialNews(env: Env, now: Date): Promise<void> {
-  const cached = await readKVJson<NewsCache>(env, KV_KEYS.news, EMPTY_NEWS);
+async function pollOfficialNews(env: Env, now: Date): Promise<PollOutcome> {
   const nowMs = now.getTime();
+  const cached = await readKVJson<NewsCache>(env, KV_KEYS.news, EMPTY_NEWS);
+  const budget = await getWriteBudget(env, nowMs);
+  const interval = pollIntervalMs(NEWS_POLL_INTERVAL_MS, budget);
+  const idle: PollOutcome = { attempted: false, wrote: false, writeFailed: false, paused: !Number.isFinite(interval) };
+  if (!Number.isFinite(interval)) return idle;
   const liveCached = await getLiveCache(env);
   const liveUsable = liveCached.available && liveCached.fetchedAt !== null && nowMs - liveCached.fetchedAt <= LIVE_MAX_AGE_MS;
-  const retryBlocked = cached.lastAttemptAt !== null && nowMs - cached.lastAttemptAt < NEWS_POLL_INTERVAL_MS;
+  const memory = getPollMemory(env);
+  const lastAttempt = Math.max(cached.lastAttemptAt ?? 0, memory.news ?? 0);
+  const retryBlocked = lastAttempt > 0 && nowMs - lastAttempt < interval;
   // If the regular news cache is empty but official live notices are available,
-  // serve those immediately instead of waiting for the 15-minute retry window.
-  if (retryBlocked && (cached.available || !liveUsable)) return;
-  await writeKVJson(env, KV_KEYS.news, { ...cached, lastAttemptAt: nowMs });
+  // serve those immediately instead of waiting for the retry window; degraded polling always respects the interval.
+  if (retryBlocked && (cached.available || !liveUsable || interval > NEWS_POLL_INTERVAL_MS)) {
+    return { attempted: false, wrote: false, writeFailed: false, paused: false };
+  }
+  memory.news = nowMs;
 
   // The info feed powers both the news tab and live status, so refresh it first.
-  await pollOfficialLive(env, now);
+  const livePoll = await pollOfficialLive(env, now);
+  if (livePoll.paused || livePoll.writeFailed) {
+    const afterLive = await getWriteBudget(env, nowMs);
+    if (afterLive.exhausted || afterLive.writes >= POLL_WRITE_BUDGET) {
+      return { attempted: true, wrote: livePoll.wrote, writeFailed: livePoll.writeFailed, paused: true };
+    }
+  }
   const live = await getLiveCache(env);
 
   let regular: NewsArticle[] = [];
@@ -472,55 +638,81 @@ async function pollOfficialNews(env: Env, now: Date): Promise<void> {
       ...(live.failureCode ? { failureCode: live.failureCode } : {}),
     },
   );
+  let next: NewsCache;
+  let criticalNew: NewsArticle[] = [];
   if (!merged.available || merged.items.length === 0) {
     const failureCode = merged.failureCode ?? (regularFailure === 'source-blocked' || live.failureCode === 'source-blocked' ? 'source-blocked' : 'source-unavailable');
-    await writeKVJson(env, KV_KEYS.news, { ...cached, available: false, lastAttemptAt: nowMs, failureCode }, 7 * 24 * 60 * 60);
-    return;
+    next = {
+      ...cached,
+      available: false,
+      lastAttemptAt: nowMs,
+      failureCode,
+      contentHash: newsContentHash(cached.items, false, failureCode),
+    };
+  } else {
+    const seen = new Set(cached.items.map((article) => article.id));
+    criticalNew =
+      cached.fetchedAt === null
+        ? []
+        : merged.items.filter((article) => {
+            const publishedAt = Date.parse(article.publishedAt);
+            return (
+              !seen.has(article.id) &&
+              Number.isFinite(publishedAt) &&
+              publishedAt > cached.fetchedAt! &&
+              publishedAt <= nowMs &&
+              nowMs - publishedAt <= NEWS_MAX_AGE_MS &&
+              isCriticalServiceNotice(article)
+            );
+          });
+    next = {
+      items: merged.items,
+      fetchedAt: merged.fetchedAt ?? nowMs,
+      available: true,
+      lastAttemptAt: nowMs,
+      ...(merged.failureCode ? { failureCode: merged.failureCode } : {}),
+      contentHash: newsContentHash(merged.items, true, merged.failureCode),
+    };
   }
 
-  const seen = new Set(cached.items.map((article) => article.id));
-  const criticalNew =
-    cached.fetchedAt === null
-      ? []
-      : merged.items.filter((article) => {
-          const publishedAt = Date.parse(article.publishedAt);
-          return (
-            !seen.has(article.id) &&
-            Number.isFinite(publishedAt) &&
-            publishedAt > cached.fetchedAt! &&
-            publishedAt <= nowMs &&
-            nowMs - publishedAt <= NEWS_MAX_AGE_MS &&
-            isCriticalServiceNotice(article)
-          );
-        });
-  const next: NewsCache = {
-    items: merged.items,
-    fetchedAt: merged.fetchedAt ?? nowMs,
-    available: true,
-    lastAttemptAt: nowMs,
-    ...(merged.failureCode ? { failureCode: merged.failureCode } : {}),
-  };
-  await writeKVJson(env, KV_KEYS.news, next, 7 * 24 * 60 * 60);
+  const heartbeatDue = cached.lastAttemptAt === null || nowMs - cached.lastAttemptAt >= CACHE_HEARTBEAT_MS;
+  const unchanged = !heartbeatDue && cached.contentHash === next.contentHash && cached.available === next.available;
+  if (!unchanged) {
+    const outcome = await writeKVJson(env, KV_KEYS.news, next, nowMs, 7 * 24 * 60 * 60);
+    if (!outcome.ok) return { attempted: true, wrote: livePoll.wrote, writeFailed: true, paused: false };
+  }
+
+  let writeFailed = livePoll.writeFailed;
   if (criticalNew.length) {
     const subscriptions = (await getSubscriptions(env)).filter((subscription) => subscription.enabled !== false);
-    const queue = await readKVJson<Record<string, NewsPushPending>>(env, KV_KEYS.newsQueue, {});
-    for (const article of criticalNew) {
-      if (subscriptions.length === 0) continue;
-      queue[String(article.id)] ??= {
-        article,
-        tokens: [...new Set(subscriptions.map((subscription) => subscription.token))],
-        delivered: [],
-        lastAttemptAt: {},
-      };
+    if (subscriptions.length) {
+      const queue = await readKVJson<Record<string, NewsPushPending>>(env, KV_KEYS.newsQueue, {});
+      let queued = false;
+      for (const article of criticalNew) {
+        if (queue[String(article.id)]) continue;
+        queue[String(article.id)] = {
+          article,
+          tokens: [...new Set(subscriptions.map((subscription) => subscription.token))],
+          delivered: [],
+          lastAttemptAt: {},
+        };
+        queued = true;
+      }
+      if (queued) {
+        const queueOutcome = await writeKVJson(env, KV_KEYS.newsQueue, queue, nowMs, 7 * 24 * 60 * 60);
+        if (!queueOutcome.ok) writeFailed = true;
+      }
     }
-    await writeKVJson(env, KV_KEYS.newsQueue, queue, 7 * 24 * 60 * 60);
   }
+  return { attempted: true, wrote: livePoll.wrote || !unchanged, writeFailed, paused: false };
 }
 
 async function sendQueuedOfficialNewsPushes(env: Env, now: Date): Promise<void> {
+  const nowMs = now.getTime();
+  const budget = await getWriteBudget(env, nowMs);
+  if (budget.exhausted || budget.writes >= POLL_WRITE_BUDGET) return;
   const queue = await readKVJson<Record<string, NewsPushPending>>(env, KV_KEYS.newsQueue, {});
   const subscriptions = await getSubscriptions(env);
-  const nowMs = now.getTime();
   let changed = false;
   for (const [articleId, pending] of Object.entries(queue)) {
     const article = pending?.article;
@@ -566,12 +758,20 @@ async function sendQueuedOfficialNewsPushes(env: Env, now: Date): Promise<void> 
       changed = true;
     }
   }
-  if (changed) await writeKVJson(env, KV_KEYS.newsQueue, queue, 7 * 24 * 60 * 60);
+  if (changed) await writeKVJson(env, KV_KEYS.newsQueue, queue, nowMs, 7 * 24 * 60 * 60);
 }
 
 async function runScheduledWork(env: Env, now: Date): Promise<void> {
-  await pollOfficialNews(env, now);
-  await sendQueuedOfficialNewsPushes(env, now);
+  try {
+    await pollOfficialNews(env, now);
+  } catch {
+    // Keep cached state; the next cron tick retries.
+  }
+  try {
+    await sendQueuedOfficialNewsPushes(env, now);
+  } catch {
+    // Push delivery is best-effort; never fail the scheduled invocation.
+  }
 }
 
 function isTrustedExpoToken(value: unknown): value is string {
@@ -656,30 +856,36 @@ async function handlePushSubscription(request: Request, env: Env): Promise<Respo
   } catch {
     return jsonResponse({ error: 'invalid JSON' }, 400);
   }
-  const subscription = sanitizeSubscription(body, Date.now());
+  const nowMs = Date.now();
+  const subscription = sanitizeSubscription(body, nowMs);
   if (!subscription) return jsonResponse({ error: 'valid Expo token is required' }, 400);
+  const budget = await getWriteBudget(env, nowMs);
+  if (budget.exhausted || budget.writes >= SUBSCRIPTION_WRITE_SOFT_LIMIT) return jsonResponse({ error: 'storage limit reached' }, 503);
   const subscriptions = await getSubscriptions(env);
   const index = subscriptions.findIndex((item) => item.token === subscription.token);
   if (index < 0 && subscriptions.length >= MAX_SUBSCRIPTIONS) return jsonResponse({ error: 'subscription limit reached' }, 429);
   if (index < 0) subscriptions.push(subscription);
   else subscriptions[index] = subscription;
-  await writeKVJson(env, KV_KEYS.subscriptions, subscriptions, 365 * 24 * 60 * 60);
+  const outcome = await writeKVJson(env, KV_KEYS.subscriptions, subscriptions, nowMs, 365 * 24 * 60 * 60);
+  if (!outcome.ok) return jsonResponse({ error: outcome.limitReached ? 'storage limit reached' : 'storage temporarily unavailable' }, 503);
   return jsonResponse({ ok: true });
 }
 
-function newsResponse(cache: NewsCache, now: Date) {
+function newsResponse(cache: NewsCache, now: Date, degraded = false) {
   const fresh = cache.fetchedAt !== null && now.getTime() - cache.fetchedAt <= NEWS_MAX_AGE_MS;
   const available = cache.available && fresh;
+  const stale = !available || degraded;
   return {
     items: cache.items,
     fetchedAt: cache.fetchedAt,
     available,
-    isStale: !available,
+    isStale: stale,
+    stale,
     failureCode: available ? null : (cache.failureCode ?? 'source-unavailable'),
   };
 }
 
-function liveResponse(cache: LiveCache, now: Date): LivePayload {
+function liveResponse(cache: LiveCache, now: Date, degraded = false): LivePayload {
   const fresh = cache.fetchedAt !== null && now.getTime() - cache.fetchedAt <= LIVE_MAX_AGE_MS;
   const available = cache.available && fresh;
   return {
@@ -687,6 +893,7 @@ function liveResponse(cache: LiveCache, now: Date): LivePayload {
     fetchedAt: cache.fetchedAt ?? now.getTime(),
     feedConfigured: true,
     available,
+    stale: !available || degraded,
     source: available ? OFFICIAL_LIVE_SOURCE : 'unavailable',
   };
 }
@@ -699,6 +906,7 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     const live = await getLiveCache(env);
     const liveFresh = live.available && live.fetchedAt !== null && Date.now() - live.fetchedAt <= LIVE_MAX_AGE_MS;
     const subscriptions = await getSubscriptions(env);
+    const budget = await getWriteBudget(env, Date.now());
     return jsonResponse({
       ok: true,
       feedConfigured: true,
@@ -710,22 +918,35 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
       newsFetchedAt: news.fetchedAt,
       newsFailureCode: news.failureCode ?? null,
       subscriptions: subscriptions.length,
+      writeBudget: { day: budget.day, writes: budget.writes, pollLimit: POLL_WRITE_BUDGET, exhausted: budget.exhausted },
       timetableSource: 'bundled',
     });
   }
   if (request.method === 'GET' && url.pathname === '/live') {
     const now = new Date();
-    await pollOfficialLive(env, now);
-    return jsonResponse(liveResponse(await getLiveCache(env), now));
+    let outcome: PollOutcome = { attempted: false, wrote: false, writeFailed: false, paused: false };
+    try {
+      outcome = await pollOfficialLive(env, now);
+    } catch {
+      outcome = { ...outcome, writeFailed: true };
+    }
+    return jsonResponse(liveResponse(await getLiveCache(env), now, outcome.writeFailed || outcome.paused));
   }
   if (request.method === 'GET' && url.pathname === '/news') {
     const now = new Date();
+    let outcome: PollOutcome = { attempted: false, wrote: false, writeFailed: false, paused: false };
     let cached = await readKVJson<NewsCache>(env, KV_KEYS.news, EMPTY_NEWS);
     if (cached.fetchedAt === null || !cached.available) {
-      await pollOfficialNews(env, now);
+      try {
+        outcome = await pollOfficialNews(env, now);
+      } catch {
+        outcome = { ...outcome, writeFailed: true };
+      }
       cached = await readKVJson<NewsCache>(env, KV_KEYS.news, EMPTY_NEWS);
     }
-    return jsonResponse(newsResponse(cached, now));
+    const budget = await getWriteBudget(env, now.getTime());
+    const degraded = outcome.writeFailed || outcome.paused || budget.exhausted || budget.writes >= POLL_WRITE_BUDGET;
+    return jsonResponse(newsResponse(cached, now, degraded));
   }
   if (request.method === 'GET' && url.pathname === '/reliability') {
     const trainNumber = Number(url.searchParams.get('train'));
