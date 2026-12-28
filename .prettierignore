@@ -5,7 +5,6 @@ dist
 data
 server/data
 server/.wrangler
-srbijavoz-worker
 *.json
 *.md
 *.png
