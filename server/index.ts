@@ -28,8 +28,20 @@ type KVNamespaceLike = {
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
 };
 
+type D1ResultLike = { success?: boolean; meta?: { changes?: number } };
+type D1PreparedStatementLike = {
+  bind(...values: unknown[]): D1PreparedStatementLike;
+  first<T = RecordValue>(): Promise<T | null>;
+  run(): Promise<D1ResultLike>;
+};
+type D1DatabaseLike = {
+  prepare(query: string): D1PreparedStatementLike;
+};
+
 export type Env = {
   SRBIJAVOZ_KV: KVNamespaceLike;
+  /** Shared D1 database used for the strict global rate limiter. */
+  DB?: D1DatabaseLike;
   /** Optional shared key for the write-only push-subscription endpoint. */
   API_KEY?: string;
 };
@@ -82,12 +94,20 @@ type PushSubscription = {
   myRouteNumbers: number[];
   quietHours: QuietHours;
   updatedAt: number;
+  clientHash?: string;
+};
+type PendingPushReceipt = {
+  id: string;
+  token: string;
+  sentAt: number;
 };
 type NewsPushPending = {
   article: NewsArticle;
   tokens: string[];
   delivered: string[];
   lastAttemptAt: Record<string, number>;
+  receipts?: PendingPushReceipt[];
+  receiptsAttemptAt?: number;
 };
 
 type RecordValue = Record<string, unknown>;
@@ -99,13 +119,31 @@ const OFFICIAL_NEWS_RSS_URL = 'https://srbijavoz.rs/feed/?rstr_script=lat';
 const OFFICIAL_INFO_URL = 'https://www.srbvoz.rs/wp-json/wp/v2/info_post?per_page=30&rstr_script=lat&_fields=id,date,date_gmt,link,title,content';
 const OFFICIAL_LIVE_SOURCE = 'official-info-post' as const;
 const EXPO_PUSH_URL = 'https://exp.host/--/api/v2/push/send';
+const EXPO_RECEIPTS_URL = 'https://exp.host/--/api/v2/push/getReceipts';
 const NEWS_POLL_INTERVAL_MS = 15 * 60_000;
 const LIVE_POLL_INTERVAL_MS = 2 * 60_000;
 const NEWS_MAX_AGE_MS = 24 * 60 * 60_000;
 const LIVE_MAX_AGE_MS = 24 * 60 * 60_000;
+const EXPO_RECEIPT_DELAY_MS = 15 * 60_000;
+const EXPO_RECEIPT_MAX_AGE_MS = 24 * 60 * 60_000;
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_SUBSCRIPTIONS = 500;
+const MAX_SUBSCRIPTIONS_PER_IP = 5;
+const MAX_PUSH_REQUESTS_PER_IP_PER_MINUTE = 10;
+const RATE_LIMIT_WINDOW_MS = 60_000;
 const MAX_NUMBER_LIST = 100;
+const MAX_EXPO_TOKEN_LENGTH = 160;
+const EXPO_TOKEN_PATTERN = /^(?:ExponentPushToken|ExpoPushToken)\[[A-Za-z0-9_-]{1,128}\]$/;
+// D1 Free includes 100,000 rows written and 5 million rows read per day.
+// https://developers.cloudflare.com/d1/platform/pricing/
+// The limiter uses one row per IP per minute in D1, independent of the KV write budget.
+const RATE_LIMIT_UPSERT_SQL = `INSERT INTO rate_limits (key, hits, reset_at)
+VALUES (?1, 1, ?2)
+ON CONFLICT(key) DO UPDATE SET
+  hits = CASE WHEN rate_limits.reset_at <= ?3 THEN 1 ELSE rate_limits.hits + 1 END,
+  reset_at = CASE WHEN rate_limits.reset_at <= ?3 THEN ?2 ELSE rate_limits.reset_at END
+RETURNING hits, reset_at`;
+const RATE_LIMIT_PRUNE_SQL = 'DELETE FROM rate_limits WHERE reset_at <= ?1';
 // Cloudflare Workers KV free plan: 1,000 writes/day across different keys, 1 write/sec/key.
 // https://developers.cloudflare.com/kv/platform/limits/ and https://developers.cloudflare.com/kv/platform/pricing/
 // Keep background polling below the hard limit so subscriptions and burst writes still fit.
@@ -218,6 +256,94 @@ function isKvLimitError(error: unknown): boolean {
 
 function utcDay(nowMs: number): string {
   return new Date(nowMs).toISOString().slice(0, 10);
+}
+
+function clientAddress(request: Request): string {
+  return request.headers.get('CF-Connecting-IP')?.trim() || 'unknown';
+}
+
+async function hashClientAddress(ip: string): Promise<string> {
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip));
+      return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    }
+  } catch {
+    // Fall back to the local non-cryptographic hash below.
+  }
+  return hashString(ip);
+}
+
+async function readBoundedBody(request: Request, maxBytes: number): Promise<{ ok: true; text: string } | { ok: false; tooLarge: boolean }> {
+  const declared = request.headers.get('Content-Length');
+  if (declared !== null) {
+    const bytes = Number(declared);
+    if (Number.isFinite(bytes) && bytes > maxBytes) return { ok: false, tooLarge: true };
+  }
+  if (!request.body) return { ok: true, text: '' };
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try {
+          await reader.cancel();
+        } catch {
+          // The stream may already be closed.
+        }
+        return { ok: false, tooLarge: true };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { ok: false, tooLarge: false };
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // Ignore an already released reader.
+    }
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { ok: true, text: new TextDecoder().decode(bytes) };
+}
+
+type RateLimitDecision = { status: 'allowed' } | { status: 'limited' | 'unavailable'; retryAfterSec: number };
+
+async function checkRateLimit(env: Env, key: string, limit: number, nowMs: number): Promise<RateLimitDecision> {
+  try {
+    if (!env.DB) throw new Error('D1 binding is not configured');
+    const row = await env.DB.prepare(RATE_LIMIT_UPSERT_SQL)
+      .bind(key, nowMs + RATE_LIMIT_WINDOW_MS, nowMs)
+      .first<{ hits?: unknown; reset_at?: unknown }>();
+    const hits = Number(row?.hits);
+    const resetAt = Number(row?.reset_at);
+    if (!Number.isFinite(hits) || !Number.isFinite(resetAt)) throw new Error('Invalid rate limit row');
+    if (hits <= limit) return { status: 'allowed' };
+    return { status: 'limited', retryAfterSec: Math.max(1, Math.ceil((resetAt - nowMs) / 1000)) };
+  } catch {
+    // Fail closed if D1 is missing, over quota, or unreachable.
+    return { status: 'unavailable', retryAfterSec: 60 };
+  }
+}
+
+async function pruneRateLimits(env: Env, nowMs: number): Promise<void> {
+  try {
+    if (!env.DB) return;
+    await env.DB.prepare(RATE_LIMIT_PRUNE_SQL).bind(nowMs).run();
+  } catch {
+    // Best-effort cleanup; expired rows are reset in place by the next UPSERT.
+  }
 }
 
 async function getWriteBudget(env: Env, nowMs: number): Promise<WriteBudgetState> {
@@ -333,10 +459,10 @@ function newsContentHash(items: NewsArticle[], available: boolean, failureCode?:
   return hashContent({ kind: 'news', items, available, failureCode: failureCode ?? null });
 }
 
-function jsonResponse(value: unknown, status = 200): Response {
+function jsonResponse(value: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(value), {
     status,
-    headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+    headers: { ...CORS_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers },
   });
 }
 
@@ -537,19 +663,49 @@ async function getSubscriptions(env: Env): Promise<PushSubscription[]> {
   return Array.isArray(value) ? value.filter((item): item is PushSubscription => isRecord(item) && typeof item.token === 'string') : [];
 }
 
-async function sendExpoPush(token: string, title: string, body: string, data: Record<string, unknown>): Promise<boolean> {
+type ExpoPushResult = { sent: boolean; invalidToken: boolean; ticketId?: string };
+type ExpoReceipt = { status?: string; details?: { error?: string } };
+
+async function sendExpoPush(token: string, title: string, body: string, data: Record<string, unknown>): Promise<ExpoPushResult> {
   try {
     const response = await fetch(EXPO_PUSH_URL, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
       body: JSON.stringify([{ to: token, sound: 'default', priority: 'high', title, body, data }]),
     });
-    if (!response.ok) return false;
-    const result = (await response.json()) as { data?: Array<{ status?: string }> };
-    return result.data?.[0]?.status !== 'error';
+    if (!response.ok) return { sent: false, invalidToken: false };
+    const result = (await response.json()) as { data?: Array<{ status?: string; id?: string; details?: { error?: string } }> };
+    const ticket = result.data?.[0];
+    if (ticket?.status === 'error') return { sent: false, invalidToken: ticket.details?.error === 'DeviceNotRegistered' };
+    if (ticket?.status !== 'ok') return { sent: false, invalidToken: false };
+    return { sent: true, invalidToken: false, ...(typeof ticket.id === 'string' && ticket.id ? { ticketId: ticket.id } : {}) };
   } catch {
-    return false;
+    return { sent: false, invalidToken: false };
   }
+}
+
+async function fetchExpoReceipts(ids: string[]): Promise<Record<string, ExpoReceipt> | null> {
+  try {
+    const response = await fetch(EXPO_RECEIPTS_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ ids }),
+    });
+    if (!response.ok) return null;
+    const result = (await response.json()) as { data?: unknown };
+    if (!isRecord(result.data)) return null;
+    return result.data as Record<string, ExpoReceipt>;
+  } catch {
+    return null;
+  }
+}
+
+async function removeSubscriptionsByToken(env: Env, tokens: Set<string>, nowMs: number): Promise<void> {
+  if (tokens.size === 0) return;
+  const subscriptions = await getSubscriptions(env);
+  const remaining = subscriptions.filter((subscriber) => !tokens.has(subscriber.token));
+  if (remaining.length === subscriptions.length) return;
+  await writeKVJson(env, KV_KEYS.subscriptions, remaining, nowMs, 365 * 24 * 60 * 60);
 }
 
 async function pollOfficialNews(env: Env, now: Date): Promise<PollOutcome> {
@@ -707,12 +863,17 @@ async function pollOfficialNews(env: Env, now: Date): Promise<PollOutcome> {
   return { attempted: true, wrote: livePoll.wrote || !unchanged, writeFailed, paused: false };
 }
 
+function isPendingPushReceipt(value: unknown): value is PendingPushReceipt {
+  return isRecord(value) && typeof value.id === 'string' && value.id.length > 0 && typeof value.token === 'string' && typeof value.sentAt === 'number' && Number.isFinite(value.sentAt);
+}
+
 async function sendQueuedOfficialNewsPushes(env: Env, now: Date): Promise<void> {
   const nowMs = now.getTime();
   const budget = await getWriteBudget(env, nowMs);
   if (budget.exhausted || budget.writes >= POLL_WRITE_BUDGET) return;
   const queue = await readKVJson<Record<string, NewsPushPending>>(env, KV_KEYS.newsQueue, {});
   const subscriptions = await getSubscriptions(env);
+  const invalidTokens = new Set<string>();
   let changed = false;
   for (const [articleId, pending] of Object.entries(queue)) {
     const article = pending?.article;
@@ -731,6 +892,36 @@ async function sendQueuedOfficialNewsPushes(env: Env, now: Date): Promise<void> 
     }
     const delivered = new Set(Array.isArray(pending.delivered) ? pending.delivered : []);
     pending.lastAttemptAt = isRecord(pending.lastAttemptAt) ? (pending.lastAttemptAt as Record<string, number>) : {};
+
+    if (Array.isArray(pending.receipts)) {
+      const validReceipts = pending.receipts.filter(isPendingPushReceipt);
+      if (validReceipts.length !== pending.receipts.length) changed = true;
+      const unexpired = validReceipts.filter((receipt) => nowMs - receipt.sentAt < EXPO_RECEIPT_MAX_AGE_MS);
+      if (unexpired.length !== validReceipts.length) changed = true;
+      pending.receipts = unexpired;
+      const due = unexpired.filter((receipt) => nowMs - receipt.sentAt >= EXPO_RECEIPT_DELAY_MS);
+      const lastReceiptAttempt = Number(pending.receiptsAttemptAt ?? 0);
+      if (due.length > 0 && nowMs - lastReceiptAttempt >= EXPO_RECEIPT_DELAY_MS) {
+        pending.receiptsAttemptAt = nowMs;
+        changed = true;
+        const receipts = await fetchExpoReceipts(due.map((receipt) => receipt.id));
+        if (receipts) {
+          const resolved = new Set<string>();
+          for (const receipt of due) {
+            const status = receipts[receipt.id];
+            if (!status) continue;
+            resolved.add(receipt.id);
+            if (status.status === 'error' && status.details?.error === 'DeviceNotRegistered') {
+              invalidTokens.add(receipt.token);
+              delivered.add(receipt.token);
+            }
+          }
+          if (resolved.size > 0) pending.receipts = pending.receipts.filter((receipt) => !resolved.has(receipt.id));
+        }
+      }
+      if (pending.receipts.length === 0) delete pending.receipts;
+    }
+
     for (const token of pending.tokens) {
       if (delivered.has(token)) continue;
       const subscription = subscriptions.find((item) => item.token === token);
@@ -749,19 +940,31 @@ async function sendQueuedOfficialNewsPushes(env: Env, now: Date): Promise<void> 
         articleId: article.id,
         url: article.url,
       });
-      if (sent) delivered.add(token);
+      if (sent.sent) {
+        delivered.add(token);
+        if (sent.ticketId) {
+          pending.receipts = Array.isArray(pending.receipts) ? pending.receipts : [];
+          pending.receipts.push({ id: sent.ticketId, token, sentAt: nowMs });
+        }
+      } else if (sent.invalidToken) {
+        invalidTokens.add(token);
+        delivered.add(token);
+      }
       changed = true;
     }
     pending.delivered = [...delivered];
-    if (pending.tokens.every((token) => delivered.has(token))) {
+    const receiptsPending = Array.isArray(pending.receipts) && pending.receipts.length > 0;
+    if (pending.tokens.every((token) => delivered.has(token)) && !receiptsPending) {
       delete queue[articleId];
       changed = true;
     }
   }
+  if (invalidTokens.size > 0) await removeSubscriptionsByToken(env, invalidTokens, nowMs);
   if (changed) await writeKVJson(env, KV_KEYS.newsQueue, queue, nowMs, 7 * 24 * 60 * 60);
 }
 
 async function runScheduledWork(env: Env, now: Date): Promise<void> {
+  if (now.getUTCMinutes() === 0) await pruneRateLimits(env, now.getTime());
   try {
     await pollOfficialNews(env, now);
   } catch {
@@ -775,7 +978,7 @@ async function runScheduledWork(env: Env, now: Date): Promise<void> {
 }
 
 function isTrustedExpoToken(value: unknown): value is string {
-  return typeof value === 'string' && /^ExponentPushToken\[[A-Za-z0-9_-]+\]$/.test(value);
+  return typeof value === 'string' && value.length <= MAX_EXPO_TOKEN_LENGTH && EXPO_TOKEN_PATTERN.test(value);
 }
 
 function numberList(value: unknown, max = MAX_NUMBER_LIST): number[] {
@@ -843,29 +1046,36 @@ function sanitizeSubscription(value: unknown, now: number): PushSubscription | n
 
 async function handlePushSubscription(request: Request, env: Env): Promise<Response> {
   if (env.API_KEY && request.headers.get('X-API-Key') !== env.API_KEY) return jsonResponse({ error: 'unauthorized' }, 401);
-  let rawBody: string;
-  try {
-    rawBody = await request.text();
-  } catch {
-    return jsonResponse({ error: 'invalid body' }, 400);
-  }
-  if (new TextEncoder().encode(rawBody).byteLength > MAX_BODY_BYTES) return jsonResponse({ error: 'body too large' }, 413);
+  const declaredLength = Number(request.headers.get('Content-Length'));
+  if (Number.isFinite(declaredLength) && declaredLength > MAX_BODY_BYTES) return jsonResponse({ error: 'body too large' }, 413);
+  const nowMs = Date.now();
+  const ipHash = await hashClientAddress(clientAddress(request));
+  const rate = await checkRateLimit(env, `push-ip:${ipHash}`, MAX_PUSH_REQUESTS_PER_IP_PER_MINUTE, nowMs);
+  if (rate.status === 'unavailable') return jsonResponse({ error: 'rate limiter unavailable' }, 503, { 'Retry-After': String(rate.retryAfterSec) });
+  if (rate.status === 'limited') return jsonResponse({ error: 'rate limit exceeded' }, 429, { 'Retry-After': String(rate.retryAfterSec) });
+  const bodyResult = await readBoundedBody(request, MAX_BODY_BYTES);
+  if (!bodyResult.ok) return bodyResult.tooLarge ? jsonResponse({ error: 'body too large' }, 413) : jsonResponse({ error: 'invalid body' }, 400);
   let body: unknown;
   try {
-    body = JSON.parse(rawBody || '{}') as unknown;
+    body = JSON.parse(bodyResult.text) as unknown;
   } catch {
     return jsonResponse({ error: 'invalid JSON' }, 400);
   }
-  const nowMs = Date.now();
   const subscription = sanitizeSubscription(body, nowMs);
   if (!subscription) return jsonResponse({ error: 'valid Expo token is required' }, 400);
   const budget = await getWriteBudget(env, nowMs);
   if (budget.exhausted || budget.writes >= SUBSCRIPTION_WRITE_SOFT_LIMIT) return jsonResponse({ error: 'storage limit reached' }, 503);
   const subscriptions = await getSubscriptions(env);
   const index = subscriptions.findIndex((item) => item.token === subscription.token);
-  if (index < 0 && subscriptions.length >= MAX_SUBSCRIPTIONS) return jsonResponse({ error: 'subscription limit reached' }, 429);
-  if (index < 0) subscriptions.push(subscription);
-  else subscriptions[index] = subscription;
+  if (index < 0) {
+    if (subscriptions.filter((item) => item.clientHash === ipHash).length >= MAX_SUBSCRIPTIONS_PER_IP) {
+      return jsonResponse({ error: 'subscription limit for this client reached' }, 429);
+    }
+    if (subscriptions.length >= MAX_SUBSCRIPTIONS) return jsonResponse({ error: 'subscription limit reached' }, 429);
+    subscriptions.push({ ...subscription, clientHash: ipHash });
+  } else {
+    subscriptions[index] = { ...subscription, clientHash: subscriptions[index].clientHash ?? ipHash };
+  }
   const outcome = await writeKVJson(env, KV_KEYS.subscriptions, subscriptions, nowMs, 365 * 24 * 60 * 60);
   if (!outcome.ok) return jsonResponse({ error: outcome.limitReached ? 'storage limit reached' : 'storage temporarily unavailable' }, 503);
   return jsonResponse({ ok: true });

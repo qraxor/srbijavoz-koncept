@@ -15,6 +15,16 @@
       "id": "f3bccd4ccebc40ddaf2e416103d500e4",
     },
   ],
+  // Create with `npx wrangler d1 create srbijavoz-rate-limits` and replace the placeholder.
+  // Apply migrations with `npx wrangler d1 migrations apply srbijavoz-rate-limits --remote`.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "srbijavoz-rate-limits",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations",
+    },
+  ],
   "observability": {
     "enabled": true,
   },

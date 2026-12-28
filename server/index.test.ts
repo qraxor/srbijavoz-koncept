@@ -1,8 +1,54 @@
 import worker, { handleRequest, isCriticalServiceNotice, officialSrbijaVozUrl, type Env } from './index';
 
-function memoryEnv(): Env & { values: Map<string, string>; putKeys: string[] } {
+type MemoryRateLimitRow = { hits: number; reset_at: number };
+
+function memoryEnv(): Env & {
+  values: Map<string, string>;
+  putKeys: string[];
+  rateLimits: Map<string, MemoryRateLimitRow>;
+  DB: NonNullable<Env['DB']>;
+} {
   const values = new Map<string, string>();
   const putKeys: string[] = [];
+  const rateLimits = new Map<string, MemoryRateLimitRow>();
+  const DB: NonNullable<Env['DB']> = {
+    prepare(query: string) {
+      const params: unknown[] = [];
+      const statement = {
+        bind(...next: unknown[]) {
+          params.splice(0, params.length, ...next);
+          return statement;
+        },
+        async first<T>() {
+          if (query.includes('INSERT INTO rate_limits')) {
+            const key = String(params[0]);
+            const resetAt = Number(params[1]);
+            const now = Number(params[2]);
+            const previous = rateLimits.get(key);
+            const row = !previous || previous.reset_at <= now ? { hits: 1, reset_at: resetAt } : { hits: previous.hits + 1, reset_at: previous.reset_at };
+            rateLimits.set(key, row);
+            return row as T;
+          }
+          throw new Error(`Unexpected D1 first query: ${query}`);
+        },
+        async run() {
+          if (query.includes('DELETE FROM rate_limits')) {
+            const now = Number(params[0]);
+            let changes = 0;
+            for (const [key, row] of rateLimits) {
+              if (row.reset_at <= now) {
+                rateLimits.delete(key);
+                changes += 1;
+              }
+            }
+            return { success: true, meta: { changes } };
+          }
+          throw new Error(`Unexpected D1 run query: ${query}`);
+        },
+      };
+      return statement;
+    },
+  };
   return {
     SRBIJAVOZ_KV: {
       async get(key, type) {
@@ -15,9 +61,25 @@ function memoryEnv(): Env & { values: Map<string, string>; putKeys: string[] } {
         values.set(key, value);
       },
     },
+    DB,
     values,
     putKeys,
+    rateLimits,
   };
+}
+
+const EXPO_SEND_URL = 'https://exp.host/--/api/v2/push/send';
+const EXPO_RECEIPTS_URL = 'https://exp.host/--/api/v2/push/getReceipts';
+
+function postSubscription(env: Env, body: unknown, ip = '198.51.100.10', headers: Record<string, string> = {}) {
+  return handleRequest(
+    new Request('https://worker.test/push-subscriptions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': ip, ...headers },
+      ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }),
+    }),
+    env,
+  );
 }
 
 async function runScheduled(env: Env, now: Date): Promise<void> {
@@ -272,6 +334,189 @@ describe('Cloudflare Worker API and official live status', () => {
       { ...env, API_KEY: 'configured-secret' },
     );
     expect(gated.status).toBe(401);
+  });
+});
+
+describe('Cloudflare Worker push subscription security', () => {
+  it('rejects empty, malformed, oversized bodies and fake tokens without KV writes', async () => {
+    const env = memoryEnv();
+    expect((await postSubscription(env, undefined, '198.51.100.1')).status).toBe(400);
+    expect((await postSubscription(env, '{', '198.51.100.2')).status).toBe(400);
+    expect((await postSubscription(env, [], '198.51.100.3')).status).toBe(400);
+
+    const huge = await postSubscription(env, 'x'.repeat(64 * 1024 + 1), '198.51.100.4');
+    expect(huge.status).toBe(413);
+    expect(await huge.json()).toEqual({ error: 'body too large' });
+
+    for (const [index, token] of ['fake-token', 'ExponentPushToken[]', 'ExponentPushToken[bad token]', `ExponentPushToken[${'a'.repeat(140)}]`, 'ExpoPushToken[abc'].entries()) {
+      const response = await postSubscription(env, { token }, `198.51.100.${20 + index}`);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toEqual({ error: 'valid Expo token is required' });
+    }
+    expect(env.putKeys).toEqual([]);
+  });
+
+  it('uses a shared D1 limiter per IP across Worker instances and fails closed when unavailable', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-11T12:30:00Z'));
+      const first = memoryEnv();
+      const second = memoryEnv();
+      second.DB = first.DB;
+      const body = { token: 'ExponentPushToken[shared_1]' };
+      for (let index = 0; index < 10; index += 1) {
+        const response = await postSubscription(index % 2 === 0 ? first : second, body, '198.51.100.50');
+        expect(response.status).toBe(200);
+      }
+      const limited = await postSubscription(second, body, '198.51.100.50');
+      expect(limited.status).toBe(429);
+      expect(await limited.json()).toEqual({ error: 'rate limit exceeded' });
+      expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThan(0);
+      expect(first.rateLimits.size).toBe(1);
+      expect([...first.rateLimits.values()][0]?.hits).toBe(11);
+
+      jest.setSystemTime(new Date('2026-12-11T12:31:00Z'));
+      expect((await postSubscription(second, body, '198.51.100.50')).status).toBe(200);
+
+      const unavailable = memoryEnv();
+      unavailable.DB = {
+        prepare() {
+          throw new Error('D1 unavailable');
+        },
+      };
+      const failed = await postSubscription(unavailable, { token: 'ExponentPushToken[not_stored]' }, '198.51.100.51');
+      expect(failed.status).toBe(503);
+      expect(await failed.json()).toEqual({ error: 'rate limiter unavailable' });
+      expect(unavailable.putKeys).toEqual([]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('limits registration bursts and caps subscriptions per IP well below MAX_SUBSCRIPTIONS', async () => {
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(new Date('2026-12-11T12:30:00Z'));
+      const env = memoryEnv();
+      const statuses: number[] = [];
+      for (let index = 0; index < 30; index += 1) {
+        const response = await postSubscription(env, { token: `ExponentPushToken[mass_${index}]` }, '198.51.100.70');
+        statuses.push(response.status);
+      }
+      expect(statuses.filter((status) => status === 200)).toHaveLength(5);
+      expect(statuses.filter((status) => status === 429)).toHaveLength(25);
+      expect(env.putKeys.filter((key) => key === 'state:push-subscriptions')).toHaveLength(5);
+      expect(JSON.parse(env.values.get('state:push-subscriptions') ?? '[]')).toHaveLength(5);
+
+      // After the per-minute D1 window resets, this IP still cannot add new tokens.
+      jest.setSystemTime(new Date('2026-12-11T12:32:00Z'));
+      const overCap = await postSubscription(env, { token: 'ExponentPushToken[mass_after_reset]' }, '198.51.100.70');
+      expect(overCap.status).toBe(429);
+      expect(await overCap.json()).toEqual({ error: 'subscription limit for this client reached' });
+
+      const updateExisting = await postSubscription(env, { token: 'ExponentPushToken[mass_0]', enabled: false }, '198.51.100.70');
+      expect(updateExisting.status).toBe(200);
+      expect(JSON.parse(env.values.get('state:push-subscriptions') ?? '[]')).toHaveLength(5);
+
+      const otherClient = await postSubscription(env, { token: 'ExpoPushToken[other_client]' }, '198.51.100.71');
+      expect(otherClient.status).toBe(200);
+      expect(JSON.parse(env.values.get('state:push-subscriptions') ?? '[]')).toHaveLength(6);
+      expect(env.putKeys.filter((key) => key === 'state:push-subscriptions')).toHaveLength(7);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('deletes subscriptions when Expo reports DeviceNotRegistered in a push ticket', async () => {
+    const env = memoryEnv();
+    const now = new Date('2026-12-11T12:30:00Z');
+    const article = { id: 9001, title: 'Obustava saobraćaja', excerpt: '', publishedAt: now.toISOString(), url: 'https://srbijavoz.rs/vesti/obustava/' };
+    const subscription = {
+      token: 'ExponentPushToken[dead_ticket]',
+      enabled: true,
+      myRoute: null,
+      routes: [],
+      trackedNumbers: [],
+      watchedNumbers: [],
+      watchedTrips: [],
+      myRouteNumbers: [],
+      quietHours: { enabled: false, startHour: 22, endHour: 7 },
+      updatedAt: now.getTime(),
+    };
+    await env.SRBIJAVOZ_KV.put('state:push-subscriptions', JSON.stringify([subscription]));
+    await env.SRBIJAVOZ_KV.put('state:official-news-push-queue', JSON.stringify({ '9001': { article, tokens: [subscription.token], delivered: [], lastAttemptAt: {} } }));
+    await env.SRBIJAVOZ_KV.put('state:official-news', JSON.stringify({ items: [], fetchedAt: now.getTime(), available: true, lastAttemptAt: now.getTime(), contentHash: 'seed' }));
+    env.putKeys.length = 0;
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === EXPO_SEND_URL) {
+        return new Response(JSON.stringify({ data: [{ status: 'error', message: 'Device not registered', details: { error: 'DeviceNotRegistered' } }] }), { status: 200 });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(now);
+      await runScheduled(env, now);
+      expect(JSON.parse(env.values.get('state:push-subscriptions') ?? '[]')).toEqual([]);
+      expect(JSON.parse(env.values.get('state:official-news-push-queue') ?? '{}')).toEqual({});
+      expect(env.putKeys).toContain('state:push-subscriptions');
+      expect(fetchSpy.mock.calls.map(([input]) => String(input))).toEqual([EXPO_SEND_URL]);
+    } finally {
+      jest.useRealTimers();
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it('checks Expo push receipts and deletes subscriptions on DeviceNotRegistered', async () => {
+    const env = memoryEnv();
+    const t0 = new Date('2026-12-11T12:30:00Z');
+    const article = { id: 9002, title: 'Obustava saobraćaja', excerpt: '', publishedAt: t0.toISOString(), url: 'https://srbijavoz.rs/vesti/obustava-2/' };
+    const subscription = {
+      token: 'ExponentPushToken[dead_receipt]',
+      enabled: true,
+      myRoute: null,
+      routes: [],
+      trackedNumbers: [],
+      watchedNumbers: [],
+      watchedTrips: [],
+      myRouteNumbers: [],
+      quietHours: { enabled: false, startHour: 22, endHour: 7 },
+      updatedAt: t0.getTime(),
+    };
+    await env.SRBIJAVOZ_KV.put('state:push-subscriptions', JSON.stringify([subscription]));
+    await env.SRBIJAVOZ_KV.put('state:official-news-push-queue', JSON.stringify({ '9002': { article, tokens: [subscription.token], delivered: [], lastAttemptAt: {} } }));
+    await env.SRBIJAVOZ_KV.put('state:official-news', JSON.stringify({ items: [], fetchedAt: t0.getTime(), available: true, lastAttemptAt: t0.getTime(), contentHash: 'seed' }));
+    env.putKeys.length = 0;
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === EXPO_SEND_URL) return new Response(JSON.stringify({ data: [{ status: 'ok', id: 'ticket-abc' }] }), { status: 200 });
+      if (url === EXPO_RECEIPTS_URL) {
+        return new Response(JSON.stringify({ data: { 'ticket-abc': { status: 'error', message: 'Device not registered', details: { error: 'DeviceNotRegistered' } } } }), { status: 200 });
+      }
+      if (url === INFO_URL) return new Response(JSON.stringify([infoPost()]), { status: 200 });
+      if (url === NEWS_URL) return new Response(JSON.stringify([newsPost()]), { status: 200 });
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+    jest.useFakeTimers();
+    try {
+      jest.setSystemTime(t0);
+      await runScheduled(env, t0);
+      expect(JSON.parse(env.values.get('state:push-subscriptions') ?? '[]')).toHaveLength(1);
+      const queued = JSON.parse(env.values.get('state:official-news-push-queue') ?? '{}') as Record<string, { receipts?: Array<{ id: string; token: string; sentAt: number }> }>;
+      expect(queued['9002']?.receipts).toEqual([{ id: 'ticket-abc', token: 'ExponentPushToken[dead_receipt]', sentAt: t0.getTime() }]);
+      expect(fetchSpy.mock.calls.map(([input]) => String(input))).toEqual([EXPO_SEND_URL]);
+
+      const t16 = new Date(t0.getTime() + 16 * 60_000);
+      jest.setSystemTime(t16);
+      await runScheduled(env, t16);
+      expect(fetchSpy.mock.calls.map(([input]) => String(input)).filter((url) => url === EXPO_RECEIPTS_URL)).toHaveLength(1);
+      expect(JSON.parse(env.values.get('state:push-subscriptions') ?? '[]')).toEqual([]);
+      expect(JSON.parse(env.values.get('state:official-news-push-queue') ?? '{}')).toEqual({});
+    } finally {
+      jest.useRealTimers();
+      fetchSpy.mockRestore();
+    }
   });
 });
 
@@ -534,14 +779,7 @@ describe('Cloudflare Worker KV write budget', () => {
       await env.SRBIJAVOZ_KV.put('state:write-budget', JSON.stringify({ day, writes: 5 }));
       env.putKeys.length = 0;
       for (let index = 0; index < 10; index += 1) {
-        const response = await handleRequest(
-          new Request('https://worker.test/push-subscriptions', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ token: `ExponentPushToken[budget_${index}]` }),
-          }),
-          env,
-        );
+        const response = await postSubscription(env, { token: `ExponentPushToken[budget_${index}]` }, `198.51.100.${100 + index}`);
         expect(response.status).toBe(200);
       }
       expect(env.putKeys.filter((key) => key === 'state:push-subscriptions')).toHaveLength(10);
@@ -586,14 +824,7 @@ describe('Cloudflare Worker KV write budget', () => {
         const at = new Date(start.getTime() + minute * 60_000);
         jest.setSystemTime(at);
         if (subscriptionsCreated < 100) {
-          const response = await handleRequest(
-            new Request('https://worker.test/push-subscriptions', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ token: `ExponentPushToken[idle_${subscriptionsCreated}]` }),
-            }),
-            env,
-          );
+          const response = await postSubscription(env, { token: `ExponentPushToken[idle_${subscriptionsCreated}]` }, `203.0.113.${subscriptionsCreated + 1}`);
           expect(response.status).toBe(200);
           subscriptionsCreated += 1;
         }
