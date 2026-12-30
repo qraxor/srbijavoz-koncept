@@ -36,6 +36,23 @@ export function ScreenMotion({ children, style }: PropsWithChildren<{ style?: St
   return <Animated.View style={[{ flex: 1 }, style, motionStyle]}>{children}</Animated.View>;
 }
 
+/** Tracks the OS reduce-motion preference (null until the first async read resolves). */
+export function useReducedMotion(): boolean | null {
+  const [reduceMotion, setReduceMotion] = useState<boolean | null>(null);
+  useEffect(() => {
+    let mounted = true;
+    void AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
+      if (mounted) setReduceMotion(enabled);
+    });
+    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, []);
+  return reduceMotion;
+}
+
 export function MotionPressable({ children, style, ...props }: PressableProps) {
   return (
     <Pressable {...props} style={(state) => [typeof style === 'function' ? style(state) : style, state.pressed && { transform: [{ scale: 0.985 }], opacity: 0.92 }]}>

@@ -12,7 +12,9 @@ import {
   centerCameraOnStation,
   clampCamera,
   detailLevelForScale,
+  fitCameraToBounds,
   getRailPaths,
+  interpolateCamera,
   layoutStationLabels,
   mercatorProject,
   nextStationSelection,
@@ -130,6 +132,59 @@ describe('rail map camera', () => {
     expect(zoomCameraAt(zoomed, 100, focal, viewport).scale).toBe(MAP_MAX_SCALE);
     expect(zoomCameraAt(clampCamera({ ...camera, scale: MAP_MIN_SCALE }, viewport), 0.5, focal, viewport).scale).toBe(MAP_MIN_SCALE);
     expect(zoomCameraAt(camera, 0, focal, viewport).scale).toBe(camera.scale);
+  });
+
+  it('fits a route bounding box inside the viewport with padding and stays within zoom limits', () => {
+    const bounds = { minX: 250, minY: 400, maxX: 350, maxY: 460 };
+    const camera = fitCameraToBounds(bounds, viewport, 36);
+    expect(camera.centerX).toBeCloseTo(300, 6);
+    expect(camera.centerY).toBeCloseTo(430, 6);
+    expect(camera.scale).toBeLessThanOrEqual(MAP_MAX_SCALE);
+    expect(camera.scale).toBeGreaterThanOrEqual(MAP_MIN_SCALE);
+    const topLeft = baseToScreen({ x: bounds.minX, y: bounds.minY }, camera, viewport);
+    const bottomRight = baseToScreen({ x: bounds.maxX, y: bounds.maxY }, camera, viewport);
+    expect(topLeft.x).toBeGreaterThanOrEqual(36 - 1e-6);
+    expect(topLeft.y).toBeGreaterThanOrEqual(36 - 1e-6);
+    expect(bottomRight.x).toBeLessThanOrEqual(viewport.width - 36 + 1e-6);
+    expect(bottomRight.y).toBeLessThanOrEqual(viewport.height - 36 + 1e-6);
+
+    const tiny = fitCameraToBounds({ minX: 300, minY: 500, maxX: 301, maxY: 501 }, viewport, 36);
+    expect(tiny.scale).toBe(MAP_MAX_SCALE);
+    const wholeNetwork = fitCameraToBounds({ minX: 0, minY: 0, maxX: MAP_BASE_WIDTH, maxY: MAP_BASE_HEIGHT }, viewport, 36);
+    expect(wholeNetwork.scale).toBeLessThan(1);
+    expect(wholeNetwork.scale).toBeGreaterThanOrEqual(MAP_MIN_SCALE);
+    expect(wholeNetwork.centerX).toBeCloseTo(MAP_BASE_WIDTH / 2, 6);
+    expect(fitCameraToBounds(bounds, { width: 0, height: 0 }, 36).scale).toBe(1);
+    expect(fitCameraToBounds(bounds, viewport, 10_000).scale).toBeGreaterThanOrEqual(MAP_MIN_SCALE);
+
+    const wide = { width: 900, height: 700 };
+    const cardBounds = { minX: 250, minY: 400, maxX: 350, maxY: 460 };
+    const withCard = fitCameraToBounds(cardBounds, wide, 24, 160);
+    const cardTopLeft = baseToScreen({ x: cardBounds.minX, y: cardBounds.minY }, withCard, wide);
+    const cardBottomRight = baseToScreen({ x: cardBounds.maxX, y: cardBounds.maxY }, withCard, wide);
+    expect(cardTopLeft.y).toBeGreaterThanOrEqual(24 - 1e-6);
+    expect(cardBottomRight.y).toBeLessThanOrEqual(wide.height - 24 - 160 + 1e-6);
+    expect(cardTopLeft.x).toBeGreaterThanOrEqual(24 - 1e-6);
+    expect(cardBottomRight.x).toBeLessThanOrEqual(wide.width - 24 + 1e-6);
+    expect(withCard.centerY).toBeGreaterThan((cardBounds.minY + cardBounds.maxY) / 2);
+  });
+
+  it('interpolates camera centre linearly and zoom geometrically while respecting limits', () => {
+    const from = clampCamera({ scale: 1, centerX: 300, centerY: 500 }, viewport);
+    const to = { scale: 4, centerX: 400, centerY: 600 };
+    expect(interpolateCamera(from, to, 0, viewport)).toEqual(from);
+    expect(interpolateCamera(from, to, 1, viewport)).toEqual(clampCamera(to, viewport));
+    const middle = interpolateCamera(from, to, 0.5, viewport);
+    expect(middle.scale).toBeCloseTo(2, 6);
+    expect(middle.centerX).toBeCloseTo((from.centerX + to.centerX) / 2, 6);
+    expect(middle.centerY).toBeCloseTo((from.centerY + to.centerY) / 2, 6);
+    expect(interpolateCamera(from, to, -1, viewport)).toEqual(from);
+    expect(interpolateCamera(from, to, 2, viewport)).toEqual(clampCamera(to, viewport));
+    expect(interpolateCamera(from, to, Number.NaN, viewport)).toEqual(clampCamera(to, viewport));
+    const quarter = interpolateCamera(from, to, 0.25, viewport);
+    expect(quarter.scale).toBeCloseTo(2 ** 0.5, 6);
+    expect(quarter.scale).toBeGreaterThan(from.scale);
+    expect(quarter.scale).toBeLessThan(to.scale);
   });
 
   it('round-trips base and screen coordinates and can centre on a station', () => {

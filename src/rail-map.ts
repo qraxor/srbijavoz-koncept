@@ -379,6 +379,40 @@ export function centerCameraOnStation(camera: MapCamera, station: MapStation, vi
   return clampCamera({ ...camera, centerX: station.x, centerY: station.y }, viewport);
 }
 
+export type MapBounds = { minX: number; minY: number; maxX: number; maxY: number };
+
+/** Frame a base-coordinate bounding box inside the viewport, optionally reserving space at the bottom (e.g. for an overlay card). */
+export function fitCameraToBounds(bounds: MapBounds, viewport: MapViewport, padding: number = 36, bottomPadding: number = 0): MapCamera {
+  const fit = fitPixelsPerBase(viewport);
+  if (!(fit > 0)) return clampCamera({ ...DEFAULT_MAP_CAMERA }, viewport);
+  const safePadding = Math.max(0, Math.min(padding, Math.min(viewport.width, viewport.height) / 2 - 1));
+  const bottom = Math.max(safePadding, Math.min(padding + Math.max(0, bottomPadding), viewport.height - 1));
+  const availableWidth = Math.max(1, viewport.width - safePadding * 2);
+  const availableHeight = Math.max(1, viewport.height - safePadding - bottom);
+  const spanX = Math.max(1e-6, bounds.maxX - bounds.minX);
+  const spanY = Math.max(1e-6, bounds.maxY - bounds.minY);
+  const scale = clamp(Math.min(availableWidth / spanX, availableHeight / spanY) / fit, MAP_MIN_SCALE, MAP_MAX_SCALE);
+  const ppb = fit * scale;
+  const centerY = (bounds.minY + bounds.maxY) / 2 + (bottom - safePadding) / (2 * ppb);
+  return clampCamera({ scale, centerX: (bounds.minX + bounds.maxX) / 2, centerY }, viewport);
+}
+
+/** Smoothly interpolate camera position and zoom (geometric in scale) for a route-fit transition. */
+export function interpolateCamera(from: MapCamera, to: MapCamera, t: number, viewport: MapViewport): MapCamera {
+  const progress = Math.max(0, Math.min(1, Number.isFinite(t) ? t : 1));
+  const start = clampCamera(from, viewport);
+  const end = clampCamera(to, viewport);
+  const scale = start.scale > 0 && end.scale > 0 ? start.scale * Math.pow(end.scale / start.scale, progress) : end.scale;
+  return clampCamera(
+    {
+      scale,
+      centerX: start.centerX + (end.centerX - start.centerX) * progress,
+      centerY: start.centerY + (end.centerY - start.centerY) * progress,
+    },
+    viewport,
+  );
+}
+
 /** Normalize persisted map state and migrate the old 0/0 default centre to the real map centre. */
 export function sanitizeMapState(raw: unknown): MapSelection & MapCamera {
   const input = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
