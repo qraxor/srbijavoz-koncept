@@ -363,6 +363,7 @@ export default function SettingsScreen() {
           </Pressable>
           <Text style={[s.label, { color: colors.muted }]}>{t('about')}</Text>
           <Text style={[s.text, { color: colors.ink }]}>SrbijaVoz koncept · {Constants.expoConfig?.version ?? ''}</Text>
+          <Text style={[s.small, { color: colors.muted }]}>© OpenStreetMap contributors</Text>
           <Pressable accessibilityRole="button" onPress={() => router.push('/diagnostics')} style={[s.row, { backgroundColor: colors.surface }]}>
             <Text style={[s.text, { color: colors.ink }]}>{t('diagnostics')}</Text>
             <Feather name="chevron-right" size={20} color={colors.ink} accessibilityHidden />

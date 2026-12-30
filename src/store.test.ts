@@ -1,4 +1,5 @@
 import { mergePersistedState, useTracked, DEFAULT_SCHEDULE_STATION } from './store';
+import { MAP_BASE_HEIGHT, MAP_BASE_WIDTH, MAP_MAX_SCALE, MAP_STATIONS } from './rail-map';
 
 // AsyncStorage is not available in the Jest environment; the official mock is
 // enough for the store module to initialize without touching native code.
@@ -46,6 +47,20 @@ describe('store persisted-state merge', () => {
     expect(merged.savedRoutes).toEqual([]);
     expect(merged.activeSavedRouteId).toBeNull();
     expect(merged.lastSyncedAt).toBeNull();
+  });
+
+  it('keeps valid map selection and camera and migrates the legacy zero centre', () => {
+    const defaults = { fromId: null, toId: null, scale: 1, centerX: MAP_BASE_WIDTH / 2, centerY: MAP_BASE_HEIGHT / 2 };
+    expect(mergePersistedState(undefined, currentState()).map).toEqual(defaults);
+    expect(mergePersistedState({ map: { fromId: null, toId: null, scale: 1, centerX: 0, centerY: 0 } }, currentState()).map).toEqual(defaults);
+
+    const first = MAP_STATIONS[0].id;
+    const second = MAP_STATIONS[1].id;
+    const merged = mergePersistedState({ map: { fromId: first, toId: second, scale: 99, centerX: 120, centerY: 340 } }, currentState());
+    expect(merged.map).toEqual({ fromId: first, toId: second, scale: MAP_MAX_SCALE, centerX: 120, centerY: 340 });
+
+    const invalid = mergePersistedState({ map: { fromId: 'missing', toId: second, scale: 0.01, centerX: 120, centerY: 340 } }, currentState());
+    expect(invalid.map).toEqual({ fromId: null, toId: null, scale: 0.8, centerX: 120, centerY: 340 });
   });
 
   it('migrates the legacy single myRoute into the first named saved route', () => {

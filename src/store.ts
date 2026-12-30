@@ -4,6 +4,7 @@ import { createJSONStorage, persist } from 'zustand/middleware';
 import { ThemeName } from './theme';
 import type { LiveUpdate, Observation, QuietHours } from './live';
 import { isCurrentTimetableStation } from './data';
+import { DEFAULT_MAP_CAMERA, sanitizeMapState } from './rail-map';
 import { sanitizeSavedRoute, type SavedRoute } from './saved-routes';
 
 export type { SavedRoute } from './saved-routes';
@@ -124,7 +125,7 @@ export function mergePersistedState(persisted: unknown, current: State): State {
     savedRoutes,
     activeSavedRouteId,
     quick: { home: p.quick?.home ?? null, work: p.quick?.work ?? null },
-    map: { ...current.map, ...(p.map ?? {}) },
+    map: sanitizeMapState(p.map),
     // Live feed snapshots are intentionally not persisted across app launches.
     feed: current.feed,
     timetable: { ...current.timetable, ...(p.timetable ?? {}) },
@@ -146,7 +147,7 @@ export const useTracked = create<State>()(
       activeSavedRouteId: null,
       quick: { home: null, work: null },
       watched: [],
-      map: { fromId: null, toId: null, scale: 1, centerX: 0, centerY: 0 },
+      map: { fromId: null, toId: null, scale: DEFAULT_MAP_CAMERA.scale, centerX: DEFAULT_MAP_CAMERA.centerX, centerY: DEFAULT_MAP_CAMERA.centerY },
       reliability: {},
       feed: { updates: [], fetchedAt: null, available: false },
       timetable: { version: '2026/2027 BG:VOZ · official PDF timetable', validFrom: '2026-12-13', validTo: '2027-12-11', updatedAt: null, source: 'bundled' as const },
