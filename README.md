@@ -97,7 +97,7 @@ eas build -p android --profile production
 
 `preview` создаёт внутреннюю APK-сборку для всех ABI, `preview-arm64` — внутреннюю APK только для `arm64-v8a` (`:app:assembleRelease -PreactNativeArchitectures=arm64-v8a`, подходит для современных Android-устройств). `production` использует `app-bundle` (AAB), а Google Play доставляет ABI/device-specific APK splits. Виджет следующего отправления и постоянное Android-уведомление с обратным отсчётом требуют development build; в Expo Go они не гарантируются. Для локальной нативной сборки: `npx expo run:android`.
 
-Измеренный размер последней полной `preview` APK версии 0.2.2 (все ABI, сборка `b3fd0ac`): 107 189 947 байт (102,22 МиБ). Размер APK после перехода на `preview-arm64` будет добавлен после фактической сборки и измерения этого профиля.
+Измеренный размер последней полной `preview` APK версии 0.2.2 (все ABI, сборка `b3fd0ac`): 107 189 947 байт (102,22 МиБ). Измеренный размер `preview-arm64` APK версии 0.2.2 (только `arm64-v8a`, сборка `431a4f04`, коммит `c621b35`): 36 783 300 байт (35,08 МиБ).
 
 ## Источники и ограничения
 
