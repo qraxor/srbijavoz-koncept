@@ -90,11 +90,14 @@ Zustand/AsyncStorage сохраняют поиск, недавние маршр�
 npm install -g eas-cli
 eas login
 eas build -p android --profile preview
+eas build -p android --profile preview-arm64
 # магазинная AAB-сборка:
 eas build -p android --profile production
 ```
 
-`preview` создаёт внутреннюю APK-сборку; `production` использует `app-bundle` (AAB), а Google Play доставляет ABI/device-specific APK splits. Виджет следующего отправления и постоянное Android-уведомление с обратным отсчётом требуют development build; в Expo Go они не гарантируются. Для локальной нативной сборки: `npx expo run:android`.
+`preview` создаёт внутреннюю APK-сборку для всех ABI, `preview-arm64` — внутреннюю APK только для `arm64-v8a` (`:app:assembleRelease -PreactNativeArchitectures=arm64-v8a`, подходит для современных Android-устройств). `production` использует `app-bundle` (AAB), а Google Play доставляет ABI/device-specific APK splits. Виджет следующего отправления и постоянное Android-уведомление с обратным отсчётом требуют development build; в Expo Go они не гарантируются. Для локальной нативной сборки: `npx expo run:android`.
+
+Измеренный размер последней полной `preview` APK версии 0.2.2 (все ABI, сборка `b3fd0ac`): 107 189 947 байт (102,22 МиБ). Размер APK после перехода на `preview-arm64` будет добавлен после фактической сборки и измерения этого профиля.
 
 ## Источники и ограничения
 

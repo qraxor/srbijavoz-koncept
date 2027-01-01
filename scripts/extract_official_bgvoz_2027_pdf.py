@@ -347,8 +347,17 @@ def validate_stops(train_number: int, stops: list[dict[str, Any]]) -> None:
         previous_time = current_time
 
 
+def parse_pdf_updated_at(metadata: dict[str, Any]) -> str:
+    raw = str(metadata.get("modDate") or metadata.get("creationDate") or "")
+    match = re.match(r"^D:(\d{4})(\d{2})(\d{2})", raw)
+    if not match:
+        raise ValueError("Official PDF metadata has no usable modification or creation date")
+    return date(int(match.group(1)), int(match.group(2)), int(match.group(3))).isoformat()
+
+
 def extract_timetable(pdf_path: Path | str = DEFAULT_PDF) -> dict[str, Any]:
     document = pymupdf.open(Path(pdf_path))
+    updated_at = parse_pdf_updated_at(document.metadata or {})
     tables: list[dict[str, Any]] = []
     for page_number, page in enumerate(document, 1):
         tables.extend(parse_page_tables(page, page_number))
@@ -405,6 +414,7 @@ def extract_timetable(pdf_path: Path | str = DEFAULT_PDF) -> dict[str, Any]:
         "season": season,
         "validFrom": valid_from,
         "validTo": valid_to,
+        "updatedAt": updated_at,
         "holidayDates": holiday_dates,
         "tables": tables,
         "runs": [runs_by_number[number] for number in sorted(runs_by_number)],
@@ -440,6 +450,7 @@ def build_timetable(extracted: dict[str, Any]) -> dict[str, Any]:
         "version": BUNDLE_VERSION,
         "validFrom": extracted["validFrom"],
         "validTo": extracted["validTo"],
+        "updatedAt": extracted["updatedAt"],
         "sourceUrl": SOURCE_URL,
         "noServiceDates": [],
         "runs": runs,

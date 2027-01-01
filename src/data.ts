@@ -19,7 +19,7 @@ export type PublishedRun = {
   additionalServiceDates?: string[];
   officialNote?: string;
 };
-export type PublishedTimetable = { version?: string; validFrom: string; validTo: string; sourceUrl?: string; noServiceDates: string[]; runs: PublishedRun[] };
+export type PublishedTimetable = { version?: string; validFrom: string; validTo: string; updatedAt?: string; sourceUrl?: string; noServiceDates: string[]; runs: PublishedRun[] };
 export type OfficialTripRef = {
   trainId: number;
   fromStationCode: number;
@@ -201,6 +201,8 @@ export type PublishedTimetableInfo = {
   version: string;
   validFrom: string;
   validTo: string;
+  /** Source document update date (YYYY-MM-DD), when the bundle records it. */
+  updatedAt: string | null;
   provisional: boolean;
   /** True only for the archived 2025/2026 bundle valid through 12.12.2026. */
   previous: boolean;
@@ -263,6 +265,7 @@ function timetableInfo(timetable: PublishedTimetable): PublishedTimetableInfo {
     version,
     validFrom: timetable.validFrom,
     validTo: timetable.validTo,
+    updatedAt: !legacy && typeof timetable.updatedAt === 'string' && isDateKey(timetable.updatedAt) ? timetable.updatedAt : null,
     provisional: !legacy && /provisional/i.test(version),
     previous: legacy,
   };
@@ -287,6 +290,7 @@ export function getPublishedBgRuns(serviceDate = serviceDateKey(0)): PublishedRu
 /** Validate and apply a schedule downloaded from the timetable server. */
 export function setPublishedTimetable(next: PublishedTimetable): boolean {
   if (!isDateKey(next.validFrom) || !isDateKey(next.validTo) || next.validFrom > next.validTo || !Array.isArray(next.runs) || !Array.isArray(next.noServiceDates)) return false;
+  if (next.updatedAt !== undefined && (typeof next.updatedAt !== 'string' || !isDateKey(next.updatedAt))) return false;
   if (next.noServiceDates.some((date) => !isDateKey(date) || date < next.validFrom || date > next.validTo)) return false;
   const isBundledSchedule = matchesBundledTimetable(next);
   const hasVersionedOfficialSource = typeof next.version === 'string' && next.version.trim().length > 0 && isTrustedOfficialTimetableSource(next.sourceUrl);

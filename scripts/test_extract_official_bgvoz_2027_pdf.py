@@ -14,6 +14,7 @@ from scripts.extract_official_bgvoz_2027_pdf import (
     build_timetable,
     extract_timetable,
     parse_holiday_dates,
+    parse_pdf_updated_at,
     parse_time,
     parse_validity,
 )
@@ -89,6 +90,12 @@ class PdfFooterParsingTests(unittest.TestCase):
                 "РЕД ВОЖЊЕ 2026/2027\nВажи од 11.12.2027. до 13.12.2026. године"
             )
 
+    def test_reads_official_pdf_update_date_from_metadata(self) -> None:
+        self.assertEqual(parse_pdf_updated_at({"modDate": "D:20261211122038+01'00'"}), "2026-12-11")
+        self.assertEqual(parse_pdf_updated_at({"creationDate": "D:20261211121838+01'00'"}), "2026-12-11")
+        with self.assertRaises(ValueError):
+            parse_pdf_updated_at({})
+
 
 class OfficialPdfTimetableTests(unittest.TestCase):
     @classmethod
@@ -102,6 +109,7 @@ class OfficialPdfTimetableTests(unittest.TestCase):
         self.assertNotIn("provisional", self.bundle["version"].lower())
         self.assertEqual(self.bundle["validFrom"], "2026-12-13")
         self.assertEqual(self.bundle["validTo"], "2027-12-11")
+        self.assertEqual(self.bundle["updatedAt"], "2026-12-11")
         self.assertEqual(self.bundle["sourceUrl"], SOURCE_URL)
         self.assertEqual(self.bundle["noServiceDates"], [])
         self.assertEqual(len(self.bundle["runs"]), 102)

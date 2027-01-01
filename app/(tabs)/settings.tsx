@@ -10,8 +10,9 @@ import { Language, useTracked, type SavedRoute } from '../../src/store';
 import { ScreenMotion } from '../../src/motion';
 import { hasServer } from '../../src/api';
 import { ensureNotificationPermission } from '../../src/notify';
-import { stationById, stationName } from '../../src/data';
+import { getCurrentPublishedTimetableInfo, getPublishedTimetableInfo, serviceDateKey, stationById, stationName } from '../../src/data';
 import { isValidRouteTime, sanitizeSavedRoute, savedRouteLabel } from '../../src/saved-routes';
+import { timetableAboutSummary } from '../../src/timetable-about';
 import { InfoButton, InfoSheet, OfflineBanner, SegmentedControl, StationField, Toggle, type InfoRow } from '../../src/ui';
 import Constants from 'expo-constants';
 
@@ -47,6 +48,7 @@ export default function SettingsScreen() {
   const { t, i18n } = useTranslation();
   const settings = useTracked((s) => s.settings);
   const feed = useTracked((s) => s.feed);
+  const timetable = useTracked((s) => s.timetable);
   const setSettings = useTracked((s) => s.setSettings);
   const clearRecent = useTracked((s) => s.clearRecent);
   const clearData = useTracked((s) => s.clearData);
@@ -62,6 +64,10 @@ export default function SettingsScreen() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState<RouteDraft>(FALLBACK_DRAFT);
   const [editorError, setEditorError] = useState<string | null>(null);
+  const timetableInfo = getPublishedTimetableInfo(serviceDateKey(0)) ?? getCurrentPublishedTimetableInfo();
+  const timetableAbout = timetableAboutSummary(timetableInfo, timetable.source === 'server' ? timetable.updatedAt : null, i18n.language);
+  const timetableUpdateLabel = timetableAbout.updatedAtLabel ?? t('timetableUpdateUnknown');
+  const timetableStatusLabel = t(timetableAbout.status === 'preliminary' ? 'timetableStatusPreliminary' : 'timetableStatusConfirmed');
   const infoRows: InfoRow[] = [
     { text: !hasServer() ? t('serverUnavailable') : feed.available ? t('liveConfigured') : t('liveFeedUnavailable'), tone: hasServer() && feed.available ? 'success' : 'warning' },
     { text: t('devBuildNote'), tone: 'muted' },
@@ -363,6 +369,8 @@ export default function SettingsScreen() {
           </Pressable>
           <Text style={[s.label, { color: colors.muted }]}>{t('about')}</Text>
           <Text style={[s.text, { color: colors.ink }]}>SrbijaVoz koncept · {Constants.expoConfig?.version ?? ''}</Text>
+          <Text style={[s.small, { color: colors.muted }]}>{t('timetableLastUpdate', { date: timetableUpdateLabel })}</Text>
+          <Text style={[s.small, { color: colors.muted }]}>{timetableStatusLabel}</Text>
           <Text style={[s.small, { color: colors.muted }]}>© OpenStreetMap contributors</Text>
           <Pressable accessibilityRole="button" onPress={() => router.push('/diagnostics')} style={[s.row, { backgroundColor: colors.surface }]}>
             <Text style={[s.text, { color: colors.ink }]}>{t('diagnostics')}</Text>
